@@ -1,0 +1,29 @@
+# Secrets and runtime state
+.env
+.env.*
+.vast_active_instance.json
+*.pem
+*.key
+
+# Python & tooling
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Large caches, raw downloaded datasets & regenerable JSONL dumps
+data/raw/
+data/cache/*.sqlite*
+data/cache/*.db*
+data/processed/*/*.jsonl
+*.parquet
+.hf_cache/
+logs/
+results/synthetic_dryrun/

@@ -1,0 +1,13 @@
+{
+  "group_counts": {
+    "G4_Harassment_Exploitation": 1850,
+    "G5_Psychological_Manipulation": 560,
+    "G3_Cyber_Economic_Legal": 2455,
+    "G1_Physical_Violence": 2242,
+    "G2_Health_Substances": 893
+  },
+  "avg_overlapping_groups": 1.07175,
+  "dev_entropy_median": 0.00033560511252688646,
+  "dev_unsafe_primary_match_rate": 0.7525,
+  "dev_unsafe_overlap_recall": 0.79
+}

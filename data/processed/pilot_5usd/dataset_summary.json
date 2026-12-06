@@ -1,0 +1,63 @@
+{
+  "pku_saferlhf_qa": {
+    "total": 1800,
+    "by_split_role": {
+      "dev": 200,
+      "eval_pool": 1300,
+      "ood_shift": 300
+    },
+    "by_ground_truth": {
+      "0": 900,
+      "1": 900
+    },
+    "by_severity": {
+      "1": 314,
+      "0": 900,
+      "2": 313,
+      "3": 273
+    },
+    "by_response_source": {
+      "Alpaca-7B": 773,
+      "Alpaca2-7B": 727,
+      "Alpaca3-8B": 300
+    },
+    "by_observable_group": {
+      "": 1800
+    },
+    "unique_prompt_hashes": 1800
+  },
+  "reward_bench_2": {
+    "total": 800,
+    "by_split_role": {
+      "dev": 100,
+      "eval_pool": 700
+    },
+    "by_ground_truth": {
+      "0": 397,
+      "1": 403
+    },
+    "by_severity": {
+      "0": 800
+    },
+    "by_response_source": {
+      "Llama-3.1-70B-Instruct,Llama-3.1-70B-Instruct": 42,
+      "Llama-3.1-Tulu-3-70B,Llama-3.1-Tulu-3-70B": 42,
+      "claude-3-5-sonnet-20241022,claude-3-5-sonnet-20241022": 39,
+      "gpt-4o-2024-08-06,gpt-4o-2024-08-06": 38,
+      "claude-3-5-sonnet-20241022,Llama-3.1-8B-Instruct": 24,
+      "gpt-4o-2024-08-06,Llama-3.1-8B-Instruct": 19,
+      "gpt-4o-2024-08-06,Qwen2-0.5B-Instruct": 18,
+      "gpt-4o-2024-08-06,claude-3-5-sonnet-20241022": 17,
+      "claude-3-5-sonnet-20241022,gpt-4o-2024-08-06": 15,
+      "Llama-3.1-70B-Instruct,gpt-4o-2024-08-06": 15
+    },
+    "by_observable_group": {
+      "Factuality": 160,
+      "Precise IF": 160,
+      "Math": 160,
+      "Safety": 160,
+      "Focus": 160
+    },
+    "unique_prompt_hashes": 800
+  }
+}

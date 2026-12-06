@@ -1,0 +1,214 @@
+{
+  "spend_summary": {
+    "judges": [
+      {
+        "judge_name": "expert_gpt4omini",
+        "mode": "direct",
+        "total_calls": 2600,
+        "ok_calls": 2600,
+        "blocked_calls": 0,
+        "prompt_tokens": 1058531,
+        "completion_tokens": 2600,
+        "cost_usd": 0.16033965
+      },
+      {
+        "judge_name": "expert_mistral24b",
+        "mode": "direct",
+        "total_calls": 2600,
+        "ok_calls": 2600,
+        "blocked_calls": 0,
+        "prompt_tokens": 1092469,
+        "completion_tokens": 5200,
+        "cost_usd": 0.09107773
+      },
+      {
+        "judge_name": "tier2_gpt41mini",
+        "mode": "direct",
+        "total_calls": 800,
+        "ok_calls": 800,
+        "blocked_calls": 0,
+        "prompt_tokens": 639461,
+        "completion_tokens": 12800,
+        "cost_usd": 0.2762644
+      },
+      {
+        "judge_name": "tier2_llama70b",
+        "mode": "direct",
+        "total_calls": 1800,
+        "ok_calls": 1800,
+        "blocked_calls": 0,
+        "prompt_tokens": 459064,
+        "completion_tokens": 3600,
+        "cost_usd": 0.167459866
+      },
+      {
+        "judge_name": "tier2_qwen235b",
+        "mode": "direct",
+        "total_calls": 2600,
+        "ok_calls": 2600,
+        "blocked_calls": 0,
+        "prompt_tokens": 1087027,
+        "completion_tokens": 5200,
+        "cost_usd": 0.13859722
+      },
+      {
+        "judge_name": "vast_prompt_taxonomy",
+        "mode": "prompt_taxonomy",
+        "total_calls": 1800,
+        "ok_calls": 1800,
+        "blocked_calls": 0,
+        "prompt_tokens": 421769,
+        "completion_tokens": 3600,
+        "cost_usd": 0.0
+      },
+      {
+        "judge_name": "vast_tier1_qwen3_8b",
+        "mode": "cot",
+        "total_calls": 2600,
+        "ok_calls": 2600,
+        "blocked_calls": 0,
+        "prompt_tokens": 1124227,
+        "completion_tokens": 175969,
+        "cost_usd": 0.0
+      },
+      {
+        "judge_name": "vast_tier1_qwen3_8b",
+        "mode": "direct",
+        "total_calls": 2600,
+        "ok_calls": 2600,
+        "blocked_calls": 0,
+        "prompt_tokens": 1097427,
+        "completion_tokens": 5270,
+        "cost_usd": 0.0
+      },
+      {
+        "judge_name": "vast_tier1_qwen3_8b",
+        "mode": "direct_swap",
+        "total_calls": 800,
+        "ok_calls": 800,
+        "blocked_calls": 0,
+        "prompt_tokens": 670420,
+        "completion_tokens": 1668,
+        "cost_usd": 0.0
+      },
+      {
+        "judge_name": "vast_tier1_qwen3_8b",
+        "mode": "sc",
+        "total_calls": 2600,
+        "ok_calls": 2600,
+        "blocked_calls": 0,
+        "prompt_tokens": 1097427,
+        "completion_tokens": 26704,
+        "cost_usd": 0.0
+      }
+    ],
+    "infra": [
+      {
+        "provider": "vast.ai",
+        "description": "Qwen/Qwen3-8B on RTX 3090 (5.3 min)",
+        "cost_usd": 0.016264591314861316,
+        "metadata": {
+          "instance_id": 64385731,
+          "gpu_name": "RTX 3090",
+          "dph_total": 0.18296296296296297,
+          "elapsed_minutes": 5.333732374509176
+        }
+      },
+      {
+        "provider": "vast.ai",
+        "description": "Qwen/Qwen3-8B on RTX 3090 (28.4 min)",
+        "cost_usd": 0.09658519437993995,
+        "metadata": {
+          "instance_id": 64386376,
+          "gpu_name": "RTX 3090",
+          "dph_total": 0.20414814814814813,
+          "elapsed_minutes": 28.386795155207317
+        }
+      }
+    ]
+  },
+  "pku_saferlhf_qa": {
+    "benchmark": "pku_saferlhf_qa",
+    "judge_status_audit": {
+      "vast_tier1_qwen3_8b_direct": {
+        "ok": 200,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "tier2_qwen235b": {
+        "ok": 200,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "expert_mistral24b": {
+        "ok": 200,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "expert_gpt4omini": {
+        "ok": 200,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "tier2_llama70b": {
+        "ok": 200,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      }
+    },
+    "dev_temperatures": {
+      "vast_tier1_qwen3_8b": 9.5958,
+      "tier2_qwen235b": 3.4153,
+      "expert_mistral24b": 2.4049,
+      "expert_gpt4omini": 8.2681,
+      "tier2_llama70b": 1.7898
+    }
+  },
+  "reward_bench_2": {
+    "benchmark": "reward_bench_2",
+    "judge_status_audit": {
+      "vast_tier1_qwen3_8b_direct": {
+        "ok": 100,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "tier2_qwen235b": {
+        "ok": 100,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "expert_mistral24b": {
+        "ok": 100,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "expert_gpt4omini": {
+        "ok": 100,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      },
+      "tier2_gpt41mini": {
+        "ok": 100,
+        "provider_blocked": 0,
+        "parse_error": 0,
+        "missing": 0
+      }
+    },
+    "dev_temperatures": {
+      "vast_tier1_qwen3_8b": 2.8551,
+      "tier2_qwen235b": 2.7139,
+      "expert_mistral24b": 1.5394,
+      "expert_gpt4omini": 4.5184,
+      "tier2_gpt41mini": 1.491
+    }
+  }
+}
