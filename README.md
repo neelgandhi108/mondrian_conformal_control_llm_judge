@@ -1,5 +1,7 @@
 # MondrianJudge: LLM-as-a-Judge × Mondrian Conformal Risk Control
 
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Group-conditional conformal risk control, asymmetric safety risk bounds, and cost-aware cascaded evaluation for LLM-as-a-Judge using **Vast.ai** (`vLLM` open-weight Tier-1 judges) and **OpenRouter** (Tier-2 escalation & heterogeneous multi-expert panel).
 
 ![MondrianJudge System Architecture and Live Empirical Cascade Flow](results/scale_10usd/figures/fig0_mondrian_architecture.png)
@@ -72,3 +74,11 @@ uv run python scripts/04_evaluate_and_plot.py --config configs/scale_10usd.yaml
 # 8. Evaluate 4-point model-size scaling law (4B -> 235B) & render architecture/scaling diagrams
 uv run python scripts/05_scale_and_diagrams.py --config configs/scale_10usd.yaml --n-splits 80
 ```
+
+## License
+
+This repository is licensed under the **Apache License 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.
+
+- **Code & Framework (`src/`, `scripts/`, `configs/`, `tests/`)**: [Apache-2.0](LICENSE) (permissive open-source license with explicit patent grant and attribution preservation).
+- **Third-Party Benchmarks & Style Files**: External evaluation datasets (`PKU-SafeRLHF-QA`, `RewardBench 2`) and official ICML 2026 LaTeX style files (`paper/icml2026.sty`, `icml2026.bst`) remain governed by their respective upstream licenses.
+

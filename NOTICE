@@ -1,0 +1,13 @@
+MondrianJudge: Group-Conditional Conformal Risk Control and Asymmetric Cost-Aware Cascades for LLM-as-a-Judge
+Copyright 2026 Neel Gandhi
+
+This product includes software developed by Neel Gandhi
+(https://github.com/neelgandhi108/mondrian_conformal_control_llm_judge).
+
+Third-party components and datasets referenced or bundled:
+- Official ICML 2026 LaTeX style files in paper/ (icml2026.sty, icml2026.bst,
+  fancyhdr.sty, algorithm.sty, algorithmic.sty) remain subject to their
+  respective upstream licenses.
+- Experimental evaluation benchmarks (PKU-SafeRLHF-QA and RewardBench 2) are
+  downloaded externally at runtime and remain subject to their respective
+  upstream dataset licenses (CC-BY-NC-4.0 and ODC-By / Apache-2.0).
