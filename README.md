@@ -4,8 +4,9 @@ Group-conditional conformal risk control, asymmetric safety risk bounds, and cos
 
 ![MondrianJudge System Architecture and Live Empirical Cascade Flow](results/scale_10usd/figures/fig0_mondrian_architecture.png)
 
-## Experiment Reports
+## Paper & Experiment Reports
 
+- **[ICML 2026 LaTeX Manuscript (`paper/main.tex`)](paper/main.tex)** ([compiled PDF](paper/main.pdf)): Official `icml2026.sty` two-column paper (8-page main body + Impact Statement + References + Appendices A–C) with formal finite-sample proofs (`Envelope-CRC`, asymmetric cross-tier flip bound, `Cascade-LTT`), Algorithm 1, 200-split empirical tables, verified BibTeX ([`paper/references.bib`](paper/references.bib)), and all 13 figures (rebuild via `make -C paper`).
 - **[Scaled Experiment Report (\$10 Budget Run — Recommended)](reports/scaled_10usd_report.md)**: **9,761 unique items** (8,000 PKU-SafeRLHF-QA + 1,761 full RewardBench 2), **8 LLMs (`4B` to `235B`)**, **101,132 live cached calls**, **\$4.5629** total live billed spend, 4-point model-size scaling law, and 13 publication figures.
 - **[Pilot Experiment Walkthrough (\$5 Budget Run)](reports/pilot_5usd_report.md)**: **2,600 unique items** (1,800 PKU-SafeRLHF-QA + 800 RewardBench 2), **6 LLMs**, **\$0.9624** total live billed spend, forensic softmax tail-saturation analysis, and 11 publication figures.
 
@@ -31,6 +32,7 @@ Scaling judge size 59× to `Qwen3-235B` **worsens** Global CRC (`B6`) worst-grou
 
 ## Repository Layout
 
+- `paper/` — Official ICML 2026 LaTeX manuscript ([main.tex](paper/main.tex), [main.pdf](paper/main.pdf), [references.bib](paper/references.bib), `icml2026.sty`, `Makefile`)
 - `configs/` — Experiment configurations ([pilot_5usd.yaml](configs/pilot_5usd.yaml), [scale_10usd.yaml](configs/scale_10usd.yaml), [paper_full.yaml](configs/paper_full.yaml))
 - `src/mondrian_judge/` — Core library: anti-leakage data loaders (`data/`), Vast.ai GPU lifecycle manager (`infra/`), cached OpenAI-compatible judge clients & log-odds extractor (`judges/`), exact CRC/LTT/envelope/asymmetric/Mondrian calibrators & baselines `B1–B9`, `P1–P3` (`calibration/`), and 200-split evaluation & plotting (`eval/`)
 - `scripts/` — End-to-end runnable pipeline (`01_prepare_data.py` through `05_scale_and_diagrams.py`)

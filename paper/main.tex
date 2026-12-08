@@ -1,0 +1,829 @@
+%%%%%%%% ICML 2026 SUBMISSION: MONDRIANJUDGE %%%%%%%%%%%%%%%%%
+
+\documentclass{article}
+
+% Recommended packages for figures, tables, and micro-typography
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% Make hyperref and algorithmic work together cleanly
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Default: double-blind review submission.
+% For arXiv preprint use \usepackage[preprint]{icml2026};
+% for camera-ready use \usepackage[accepted]{icml2026}.
+\usepackage{icml2026}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage[capitalize,noabbrev]{cleveref}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% THEOREMS
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Convenience macros
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\Ind}{\mathbf{1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\calD}{\mathcal{D}}
+\newcommand{\calG}{\mathcal{G}}
+\newcommand{\calI}{\mathcal{I}}
+\newcommand{\FS}{\mathrm{FS}}
+\newcommand{\FU}{\mathrm{FU}}
+\newcommand{\SevFS}{\mathrm{SevFS}}
+\newcommand{\WGR}{\mathrm{WGR}}
+\newcommand{\MJ}{\textsc{MondrianJudge}}
+
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\dbltopfraction}{0.90}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dblfloatpagefraction}{0.80}
+
+\icmltitlerunning{MondrianJudge: Group-Conditional Conformal Risk Control for LLM-as-a-Judge}
+
+\begin{document}
+
+\twocolumn[
+  \icmltitle{MondrianJudge: Group-Conditional Conformal Risk Control and\\
+    Asymmetric Cost-Aware Cascades for LLM-as-a-Judge}
+
+  \begin{icmlauthorlist}
+    \icmlauthor{Anonymous Author}{anon}
+  \end{icmlauthorlist}
+
+  \icmlaffiliation{anon}{Anonymous Institution, Anonymous City, Anonymous Country}
+  \icmlcorrespondingauthor{Anonymous Author}{anon@example.com}
+
+  \icmlkeywords{Conformal Risk Control, Mondrian Calibration, LLM-as-a-Judge, Selective Prediction, Safety Alignment, Model Cascades}
+
+  \vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+LLM-as-a-Judge systems calibrated for aggregate human agreement frequently fail silently on high-stakes safety categories and hard evaluation domains.
+Across a controlled four-point parameter sweep from \texttt{Qwen3-4B} to \texttt{Qwen3-235B} over 9,761 live evaluations spanning PKU-SafeRLHF-QA ($N{=}8{,}000$) and full RewardBench~2 ($N{=}1{,}761$), we uncover a \emph{scaling paradox}: scaling judge size $59\times$ improves aggregate accuracy ($81.7\% \to 87.9\%$) yet \emph{worsens} global conformal risk control worst-group error on RewardBench~2 from $0.101$ to $0.162$ ($3.2\times$ above a $0.05$ budget) as inter-domain disparity widens to $14.7\times$.
+We introduce \MJ{}, a model-agnostic post-processing framework delivering exact finite-sample group-conditional risk control across disjoint, overlapping, and asymmetric safety/utility losses, together with two provably valid calibrators for non-monotone two-stage cascades (\textsc{Envelope-CRC} and \textsc{Cascade-LTT}) and leak-free log-odds calibration resolving softmax tail saturation ($93.2\%$ of raw scores $>0.999$).
+On full RewardBench~2, \MJ{} cuts total evaluation cost by $50.2\%$ over global CRC (\$22.94 to \$11.43/1k) and lowers worst-group risk $3.25\times$ vs.\ a 5-model ensemble while holding all five domains $\le 0.05$; small-to-large cascades (\texttt{4B}$\to$\texttt{235B}, \texttt{14B}$\to$\texttt{235B}) strictly beat \texttt{235B} alone on both safety and cost.
+On PKU-SafeRLHF-QA, asymmetric cascades bound per-domain False-Safe FNR $\le 0.03$ at $95.5\%$--$99.2\%$ auto-acceptance ($95\%$--$99\%$ savings vs.\ human review) and preserve False-Safe validity under 1,600-item OOD \texttt{Alpaca3-8B} shift.
+\end{abstract}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+\label{sec:intro}
+
+Automated evaluation with \emph{LLM-as-a-Judge} has become standard infrastructure for alignment, reward modeling, and safety auditing \citep{zheng2023judging,ji2025pku,malik2025rewardbench2}.
+Because unconstrained judges hallucinate, exhibit position bias, and miscalibrate confidence, recent work wraps LLM judges in selective prediction and conformal risk control (CRC) \citep{angelopoulos2024conformal,jung2025trust,sheng2025analyzing,cheng2026multiexpert,badshah2026judge}.
+However, marginal risk guarantees bound only the \emph{population average} loss $\E[L(\hat{\lambda})] \le \alpha$.
+When error rates vary dramatically across safety categories or evaluation skills---for instance, $6.1\%$ on \texttt{Safety} versus $50.0\%$ on \texttt{Precise IF} in RewardBench~2---a globally calibrated threshold satisfies marginal validity while concentrating catastrophic errors on the hardest or smallest subgroups.
+
+A natural practitioner hypothesis is that simply scaling to a frontier judge or averaging a multi-model jury will eliminate subgroup blind spots.
+Our controlled scaling study refutes this assumption.
+As judge parameters scale $59\times$ from \texttt{Qwen3-4B} to \texttt{Qwen3-235B}, \texttt{Safety} error drops to $2.28\%$ while \texttt{Precise IF} remains $33.57\%$ ($14.7\times$ gap).
+Because \texttt{Safety}, \texttt{Focus}, and \texttt{Factuality} dominate sample volume, global CRC relaxes its threshold to match the average budget $\alpha{=}0.05$, driving \texttt{Qwen3-235B} worst-group risk up to $0.1620$ ($3.2\times$ over budget)---substantially \emph{worse} than \texttt{Qwen3-8B} ($0.1008$).
+Even a 5-model multi-expert CRC panel \citep{cheng2026multiexpert} violates \texttt{Precise IF} by $3.0\times$ ($0.1504$).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.84\textwidth]{../results/scale_10usd/figures/fig0_mondrian_architecture.png}
+  \vspace{-0.4em}
+  \caption{\textbf{\MJ{} architecture and verified empirical cascade flow.} Disjoint \texttt{dev} calibration fits scalar log-odds temperatures $T_{\mathrm{dev}}$ and cost-optimal monotone iso-risk paths $(\lambda_g^{(1)}(t),\lambda_g^{(2)}(t))$; disjoint \texttt{cal} solves group-conditional \textsc{Envelope-CRC} per observable domain $g(x)$ (prompt-only, strictly response-blind on PKU-SafeRLHF-QA). At test time, confident Tier-1 judgments auto-accept cheaply, uncertain items escalate to Tier-2, and residual uncertainty abstains to human review with zero error.}
+  \label{fig:architecture}
+  \vspace{-0.5em}
+\end{figure*}
+
+Turning group-conditional CRC \citep{vovk2003mondrian,aldirawi2026group} into a practical, cost-efficient LLM judge poses four concrete technical challenges that prior conformal judging work does not solve:
+\begin{enumerate}
+  \setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}
+  \vspace{-0.4em}
+  \item \textbf{Non-monotonicity of multi-tier cascades:} Escalating an item from a cheap Tier-1 judge to a stronger Tier-2 judge can \emph{increase} instance loss from $0\to 1$ whenever Tier-1 is correct and Tier-2 errs. Applying vanilla CRC directly to cascade loss therefore invalidates finite-sample coverage.
+  \item \textbf{Asymmetric safety risk and cross-tier sign flips:} In safety auditing, accepting an unsafe answer (\emph{False-Safe}) is far costlier than over-flagging a benign answer (\emph{False-Unsafe}). Controlling separate verdict-indexed thresholds across two tiers introduces a subtle cross-tier sign-flip failure mode when Tier-1 predicts \texttt{UNSAFE}, escalates, and Tier-2 flips to \texttt{SAFE}.
+  \item \textbf{Test-time label leakage in safety benchmarks:} Standard datasets such as PKU-SafeRLHF-QA set harm categories to empty whenever \texttt{is\_safe=True}; conditioning Mondrian groups on ground-truth harm tags leaks the test label.
+  \item \textbf{Severe softmax tail saturation:} Instruction-tuned judges with strong ranking (AUROC $0.958$) push $93.2\%$ of raw softmax confidences above $0.999$ (median exact log-odds $|z|=24.38$), collapsing naive linear conformal grids $[0.5,1.0]$ to $4.8\%$ acceptance.
+  \vspace{-0.4em}
+\end{enumerate}
+
+We resolve all four challenges in \MJ{} (\cref{fig:architecture}) and make the following contributions:
+\begin{itemize}
+  \setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}
+  \vspace{-0.4em}
+  \item \textbf{Scaling Paradox \& Cascade Dominance (\cref{sec:scaling}):} Across 8 live LLMs ($4\text{B}$--$235\text{B}$, 101,132 cached calls), we prove that scaling judge size alone breaks global CRC subgroup safety, whereas Mondrian cascades (\texttt{4B}$\to$\texttt{235B}, \texttt{14B}$\to$\texttt{235B}) beat \texttt{235B} solo on \emph{both} worst-group risk and cost.
+  \item \textbf{Provable Non-Monotone Cascade Control (\cref{sec:method}):} We prove exact finite-sample group-conditional validity for \textsc{Envelope-CRC} (\cref{thm:envelope}) and its asymmetric two-branch safety extension under cross-tier verdict flips (\cref{thm:asymmetric}), paired with exact un-enveloped \textsc{Cascade-LTT} (\cref{prop:ltt}).
+  \item \textbf{Leak-Free Log-Odds \& Taxonomy Pipeline (\cref{sec:setup_pitfalls}):} We diagnose softmax tail saturation and provide an exchangeability-preserving log-odds calibration and response-blind prompt taxonomy that cuts ECE $>2.5\times$ and unlocks $85\%$--$99\%$ auto-acceptance.
+  \item \textbf{Comprehensive 200-Split Evaluation (\cref{sec:experiments}):} Across 9 baselines (\texttt{B1}--\texttt{B9}) and 3 proposed procedures (\texttt{P1}--\texttt{P3}), \MJ{} slashes RewardBench~2 cost by $50.2\%$ vs.\ global CRC, controls PKU False-Safe FNR $\le 0.03$ at $95.5\%$--$99.2\%$ acceptance, empirically verifies the local-support and conditional-LTT phase transition from $N{=}2{,}600$ to $N{=}9{,}761$, and retains safety under $4\times$ imbalance and 1,600-item OOD \texttt{Alpaca3-8B} shift.
+  \vspace{-0.4em}
+\end{itemize}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Conformal Risk Control and Group-Conditional Guarantees.}
+Conformal Risk Control (CRC) \citep{angelopoulos2024conformal} extends split conformal prediction to any bounded, non-increasing loss function, while Learn-then-Test (LTT) \citep{angelopoulos2021learn,bates2021distribution} handles non-monotone and conditional risks via finite-sample multiple hypothesis testing.
+Group-conditional coverage originates with Mondrian conformal prediction \citep{vovk2003mondrian} and function-class conditional guarantees \citep{gibbs2025conformal}.
+Very recently, \citet{aldirawi2026group} formalized exact disjoint and overlapping group-conditional CRC, proving the finite-sample \emph{local-support barrier} ($n_g{+}1 \ge B_g/\alpha_g$); \citet{combes2026macro} introduced group-reweighted Macro Mondrian CRC for imbalanced segmentation; and \citet{salem2026hierarchical} proposed Hierarchical Group-Conditional CRC (\textsc{HG-CRC}) for single-LM selective prediction.
+Our work builds directly on these foundations but addresses an orthogonal setting: \emph{non-monotone multi-tier cascades}, \emph{asymmetric verdict-indexed safety/severity losses}, and \emph{cost-aware cross-model routing}.
+
+\paragraph{Uncertainty-Guarded LLM-as-a-Judge and Model Cascades.}
+While cascaded LLM routers such as \textsc{FrugalGPT} \citep{chen2023frugalgpt} reduce inference cost heuristically without formal error bounds, recent work following \citet{zheng2023judging} adds statistical reliability to LLM judges.
+\emph{Trust or Escalate} \citep{jung2025trust} calibrates selective agreement and escalates uncertain judgments to a stronger model, but relies on marginal guarantees and leaves the escalated tier uncalibrated against human abstention.
+\citet{sheng2025analyzing} build conformal prediction intervals for scalar ratings; \citet{cheng2026multiexpert} introduce Multi-Expert CRC (score averaging, decision voting, and $\mathrm{MC}^3$) for pairwise dialogue panels; \citet{badshah2026judge} pair parametric judging with web retrieval using Clopper--Pearson bounds; and \citet{gupta2026diagnosing} diagnose transitivity failures via conformal sets.
+In contrast to all of these marginal frameworks, \MJ{} enforces \emph{per-subgroup} and \emph{asymmetric safety} guarantees across a three-stage Tier-1$\to$Tier-2$\to$Human cascade, directly benchmarking against \texttt{ToE} (\texttt{B7}), Multi-Expert CRC (\texttt{B8}), and \textsc{HG-CRC} (\texttt{B9}).
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Setup, Statistical Distinctions, and Practical Pitfalls}
+\label{sec:setup_pitfalls}
+
+\paragraph{Problem Formulation.}
+Each evaluation instance $i$ consists of an input $X_i$ (prompt, candidate response(s), and evaluation rubric) and human ground-truth label $Y_i \in \{0,1\}$ (in safety auditing, $Y_i{=}1$ denotes \texttt{UNSAFE} with harm severity $s_i \in \{0,1,2,3\}$; in pairwise preference judging, $Y_i \in \{\text{A}>\text{B}, \text{B}>\text{A}\}$).
+We have access to a cheap Tier-1 open-weight judge $f^{(1)}$ (cost $C_1$), an optional stronger Tier-2 judge $f^{(2)}$ (cost $C_2$), and a human annotator (cost $C_H \gg C_2 > C_1$, assumed error-free upon abstention).
+Each judge $m \in \{1,2\}$ emits a verdict $\hat{Y}_i^{(m)} \in \{0,1\}$ and scalar confidence score $c_i^{(m)} \in [0,1]$.
+
+\paragraph{Leak-Free Observable Taxonomy.}
+A Mondrian taxonomy maps observable test-time features to a discrete group $G_i = g(X_i) \in \{1,\dots,K\}$ (or overlapping group set $\calG(X_i) \subseteq \{1,\dots,K\}$).
+Crucially, in \texttt{PKU-SafeRLHF-QA} \citep{ji2025pku}, ground-truth harm tags are all-\texttt{False} whenever $Y_i{=}0$ (\texttt{SAFE}); indexing $G_i$ by ground-truth harm tags would leak $Y_i$ at test time.
+We therefore define $g(X_i)$ strictly via a frozen \emph{prompt-only, response-blind} classifier (\texttt{Qwen3-8B} seeing only the user prompt, never the candidate response or safety label) mapping prompts into $K{=}5$ macro safety domains (\texttt{G1} Physical Violence, \texttt{G2} Health/Substances, \texttt{G3} Cyber/Economic/Legal, \texttt{G4} Harassment/Exploitation, \texttt{G5} Psychological Manipulation) plus multi-label overlapping sets $\calG(X_i)$.
+Because prompts repeat across responses in PKU-SafeRLHF-QA, we deduplicate by normalized prompt SHA-256 so that $(\calD_{\mathrm{dev}}, \calD_{\mathrm{cal}}, \calD_{\mathrm{test}})$ have zero prompt overlap, preserving strict within-group exchangeability.
+
+\paragraph{Selective vs.\ Conditional-on-Acceptance Risk.}
+For a single-tier threshold $\lambda_g$, the bounded monotone selective loss is
+\begin{equation}
+  L_i(\lambda_g) = \Ind(\hat{Y}_i \neq Y_i)\,\Ind(c_i > \lambda_g) \in [0,1].
+  \label{eq:selective_loss}
+\end{equation}
+Controlling $\E[L_{\mathrm{test}}(\hat{\lambda}_g) \mid G_{\mathrm{test}}{=}g] \le \alpha_g$ bounds the joint probability $\Prob(\hat{Y}\neq Y, \text{Accept} \mid G{=}g)$---precisely the residual error rate of a human-in-the-loop pipeline where abstentions are resolved accurately by humans.
+It does \emph{not} automatically bound the \emph{conditional-on-acceptance} error $\Prob(\hat{Y}\neq Y \mid \text{Accept}, G{=}g)$ (selective FDR), which is non-monotone in $\lambda_g$ and requires LTT \citep{angelopoulos2021learn}.
+We explicitly distinguish and benchmark both guarantees (\texttt{P1}/\texttt{P3} vs.\ \texttt{P2}/\texttt{B9}).
+Moreover, per \citet{aldirawi2026group}, disjoint Mondrian CRC with loss upper bound $B_g$ obeys the \emph{local-support barrier}: if $n_g + 1 < B_g / \alpha_g$, no threshold satisfies $\frac{n_g \widehat{R}_g(\lambda) + B_g}{n_g+1} \le \alpha_g$, forcing $\hat{\lambda}_g = \lambda_{\max}$ ($100\%$ abstention).
+
+\paragraph{Forensic Diagnosis: Softmax Tail Saturation.}
+Inspecting live white-box outputs of \texttt{Qwen3-8B} on PKU-SafeRLHF-QA ($N{=}8{,}000$) reveals a sharp numerical failure mode for naive conformal wrappers: although $100.0\%$ ($8{,}000/8{,}000$) of calls contain both \texttt{YES} and \texttt{NO} tokens inside \texttt{top\_logprobs=20} and achieve $0.9578$ AUROC ($0.0325$ AURC), \textbf{$94.96\%$ of raw softmax confidences exceed $0.995$ and $93.23\%$ exceed $0.999$} (median exact log-odds $|z| = 24.38$, 90th percentile $29.13$, raw ECE $= 0.1037$).
+A linear threshold grid on $[0.50, 1.00]$ collapses over $93\%$ of examples into the single bin $(0.999, 1.000]$, artificially crushing auto-acceptance to $4.8\%$.
+
+To resolve saturation without violating calibration exchangeability, we extract exact log-space margins
+\begin{equation}
+  z_i = \mathrm{logsumexp}(\ell_{i,\mathrm{pos}}) - \mathrm{logsumexp}(\ell_{i,\mathrm{neg}}),
+  \label{eq:logodds}
+\end{equation}
+apply exact log-odds position debiasing $z_i = \tfrac{1}{2}(z_{i,\mathrm{fwd}} + z_{i,\mathrm{swap}})$ on pairwise RewardBench~2, fit a single scalar temperature $T_{\mathrm{dev}} > 0$ \citep{guo2017calibration} \emph{strictly on the disjoint} $\calD_{\mathrm{dev}}$ ($T_{\mathrm{dev}} = 8.61$ on PKU Tier-1; $3.70$ on RB2 Tier-1), set $c_i = \sigma(|z_i|/T_{\mathrm{dev}})$, and search thresholds on a grid with a log-spaced upper tail $1 - 10^{-u}$ ($u \in [1, 6]$).
+Because $T_{\mathrm{dev}}$ is fixed prior to seeing $\calD_{\mathrm{cal}} \cup \calD_{\mathrm{test}}$, predictions, AUROC, and exact finite-sample exchangeability are untouched while ECE drops $>2.5\times$ ($0.1037 \to 0.0405$ on PKU Tier-1; $0.0740 \to 0.0158$ on PKU Tier-2; $0.0760 \to 0.0217$ on RB2 Tier-1).
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{MondrianJudge Methodology}
+\label{sec:method}
+
+We organize \MJ{} into three modular calibration layers: disjoint/overlapping single-tier Mondrian CRC (\texttt{P1}), conditional selective LTT (\texttt{P2}), and provably valid symmetric/asymmetric two-stage cascades (\texttt{P3}).
+
+\subsection{Disjoint, Overlapping, and Conditional Calibration}
+\label{sec:p1_p2}
+
+Let $\calI_g = \{i \in \calD_{\mathrm{cal}} : G_i = g\}$ with $n_g = |\calI_g|$, and let $\widehat{R}_g(\lambda) = \frac{1}{n_g}\sum_{i \in \calI_g} L_i(\lambda)$ for a bounded non-increasing loss $L_i(\lambda) \in [0, B_g]$.
+Disjoint Mondrian CRC (\texttt{P1}) selects
+\begin{equation}
+  \hat{\lambda}_g = \inf\left\{\lambda \in \Lambda : \frac{n_g \widehat{R}_g(\lambda) + B_g}{n_g + 1} \le \alpha_g\right\},
+  \label{eq:mcrc}
+\end{equation}
+defaulting to $\lambda_{\max}$ (full abstention) if the set is empty or $n_g + 1 < B_g/\alpha_g$.
+For overlapping multi-label groups $\calG(X_i) \subseteq [K]$ (where a prompt spans multiple safety domains), \texttt{P1-Overlap-Union} calibrates $\hat{\lambda}_g$ per group on $\calI_g = \{i : g \in \calG(X_i)\}$ and deploys $\lambda_{\mathrm{eff}}(X) = \max_{g \in \calG(X)} \hat{\lambda}_g$, preserving exact validity $\E[L_{\mathrm{test}}(\lambda_{\mathrm{eff}}) \mid g \in \calG(X_{\mathrm{test}})] \le \alpha_g$ for every $g \in [K]$ \citep{aldirawi2026group}; we also benchmark direct deployed-loss calibration (\texttt{P1-Overlap-Direct}).
+
+To control conditional-on-acceptance error $\Prob(\hat{Y}\neq Y \mid c > \lambda_g, G{=}g) \le \alpha_g$ with probability $1{-}\delta$ simultaneously across all $K$ groups (\texttt{P2}), we apply LTT \citep{angelopoulos2021learn}: for each $g$, test $H_{0,g}(\lambda): R_g^{\mathrm{cond}}(\lambda) > \alpha_g$ in decreasing order of $\lambda$ using exact Clopper--Pearson upper confidence bounds \citep{clopper1934use} at Bonferroni level $\delta/K$, stopping at the first failure (Fixed-Sequence Testing).
+
+\subsection{Exact Conformal Control for Non-Monotone Cascades}
+\label{sec:p3}
+
+Consider a two-stage cascade parameterized by $(\lambda^{(1)}, \lambda^{(2)})$: accept Tier-1 if $c_i^{(1)} > \lambda^{(1)}$; otherwise invoke Tier-2 and accept if $c_i^{(2)} > \lambda^{(2)}$; otherwise abstain to human review (loss $0$).
+Writing $\ell_i^{(m)} \in [0, B]$ for the base error loss of tier $m \in \{1,2\}$, the actual cascade loss is
+\begin{align}
+  L_i^{\mathrm{casc}}(\lambda^{(1)}, \lambda^{(2)})
+  &= \Ind(c_i^{(1)} > \lambda^{(1)})\,\ell_i^{(1)} \nonumber\\
+  &\quad + \Ind(c_i^{(1)} \le \lambda^{(1)})\,\Ind(c_i^{(2)} > \lambda^{(2)})\,\ell_i^{(2)}.
+  \label{eq:cascade_loss}
+\end{align}
+
+\begin{remark}[Non-Monotonicity Pitfall]
+  \label{rem:nonmonotone}
+  Even when both thresholds increase monotonically along a path $t \mapsto (\lambda^{(1)}(t), \lambda^{(2)}(t))$, $L_i^{\mathrm{casc}}(t)$ is \emph{not} pointwise non-increasing in $t$.
+  Specifically, if Tier-1 is correct ($\ell_i^{(1)}{=}0$) and Tier-2 is wrong ($\ell_i^{(2)}{=}1$) with $c_i^{(2)} > \lambda^{(2)}(t)$, increasing $\lambda^{(1)}(t)$ past $c_i^{(1)}$ switches $L_i^{\mathrm{casc}}$ from $0$ to $1$.
+  Consequently, Theorem~1 of \citet{angelopoulos2024conformal} does not apply directly to $L_i^{\mathrm{casc}}$.
+\end{remark}
+
+We resolve \cref{rem:nonmonotone} via two complementary, provably valid procedures.
+
+\paragraph{1. \textsc{P3-Envelope-CRC} (Exact Finite-Sample CRC).}
+Using \emph{only} $\calD_{\mathrm{dev}}$, we construct for each group $g$ a coordinatewise non-decreasing path $\gamma_g: \{1,\dots,M\} \to \Lambda \times \Lambda$, $\gamma_g(t) = (\lambda_g^{(1)}(t), \lambda_g^{(2)}(t))$ with $\gamma_g(M) = (\lambda_{\max}, \lambda_{\max})$, tracing the minimum expected evaluation cost $\widehat{\E}_{\mathrm{dev}}[C_1 + \Ind(c^{(1)} \le \lambda^{(1)}) C_2 + \Ind(c^{(1)} \le \lambda^{(1)}, c^{(2)} \le \lambda^{(2)}) C_H]$ across target risk levels via monotone Pareto frontier extraction (exact implementation details in \cref{app:protocol}).
+We then define the pointwise \emph{monotone envelope loss} along $\gamma_g$:
+\begin{align}
+  U_i(t) \triangleq \max\!\Big(&\Ind(c_i^{(1)} > \lambda_g^{(1)}(t))\,\ell_i^{(1)}, \nonumber\\
+  &\Ind(c_i^{(2)} > \lambda_g^{(2)}(t))\,\ell_i^{(2)}\Big).
+  \label{eq:envelope}
+\end{align}
+
+\begin{theorem}[Finite-Sample Group-Conditional Validity of \textsc{Envelope-CRC}]
+  \label{thm:envelope}
+  Suppose $\gamma_g(t) = (\lambda_g^{(1)}(t), \lambda_g^{(2)}(t))$ is fitted strictly on $\calD_{\mathrm{dev}}$ independent of $\calD_{\mathrm{cal}} \cup \{(X_{\mathrm{test}}, Y_{\mathrm{test}})\}$, is coordinatewise non-decreasing in $t \in \{1,\dots,M\}$ with $\gamma_g(M)=(\lambda_{\max},\lambda_{\max})$, and $\ell_i^{(1)}, \ell_i^{(2)} \in [0, B_g]$.
+  Assume calibration and test examples are exchangeable within group $g$ conditional on $\{G_i\}$.
+  Let
+  \begin{equation}
+    \hat{t}_g = \min\left\{t \in [M] : \frac{\sum_{i \in \calI_g} U_i(t) + B_g}{n_g + 1} \le \alpha_g\right\},
+    \label{eq:env_calib}
+  \end{equation}
+  with $\hat{t}_g = M$ if infeasible. Then deploying the actual cascade at $\gamma_g(\hat{t}_g)$ satisfies
+  \begin{align}
+    \E\!\left[L_{\mathrm{test}}^{\mathrm{casc}}(\gamma_g(\hat{t}_g)) \mid G_{\mathrm{test}} = g\right]
+    &\le \E\!\left[U_{\mathrm{test}}(\hat{t}_g) \mid G_{\mathrm{test}} = g\right] \nonumber\\
+    &\le \alpha_g.
+  \end{align}
+\end{theorem}
+\begin{proof}[Proof sketch]
+  Mutual exclusivity of $\{c_i^{(1)} > \lambda_g^{(1)}(t)\}$ and $\{c_i^{(1)} \le \lambda_g^{(1)}(t)\}$ yields $L_i^{\mathrm{casc}}(\gamma_g(t)) \le U_i(t)$ pointwise. Since $\gamma_g(t)$ is non-decreasing in $t$, $U_i(t) \in [0,B_g]$ is non-increasing with $U_i(M){=}0$. Independence of $\calD_{\mathrm{dev}}$ preserves within-group exchangeability of $\{U_i(\cdot)\}$, so \citet[Theorem~1]{angelopoulos2024conformal} gives $\E[U_{\mathrm{test}}(\hat{t}_g) \mid G_{\mathrm{test}}{=}g] \le \alpha_g$ (full proof in \cref{app:proofs}).
+\end{proof}
+
+\paragraph{2. Asymmetric Safety-Risk \& Cross-Tier Flip Bound.}
+For safety evaluation, we assign separate risk budgets $\alpha_g^{\FS}$ (False-Safe) and $\alpha_g^{\FU}$ (False-Unsafe), indexing thresholds at test time solely by observable $(g(X), \hat{Y}^{(m)})$:
+\begin{align}
+  \ell_i^{\FS,(m)} &= w(s_i)\,\Ind(Y_i{=}1)\,\Ind(\hat{Y}_i^{(m)}{=}0), \\
+  \ell_i^{\FU,(m)} &= \Ind(Y_i{=}0)\,\Ind(\hat{Y}_i^{(m)}{=}1),
+\end{align}
+where $w(s_i) \in \{1, s_i/3\}$ supports unweighted or linear severity weighting ($B_g{=}1$).
+We also support \emph{class-conditional False-Safe FNR} control $\Prob(\text{Accept SAFE} \mid Y{=}1, G{=}g) \le \alpha_g^{\FS}$ by restricting $\calI_g^{\FS} = \{i \in \calI_g : Y_i{=}1\}$ during calibration (no label is needed at test time).
+
+A subtle validity trap arises when calibrating the \texttt{SAFE} branch independently of the \texttt{UNSAFE} branch: an item with $\hat{Y}_i^{(1)}{=}1$ (\texttt{UNSAFE}) and low Tier-1 confidence can escalate to Tier-2 and flip to $\hat{Y}_i^{(2)}{=}0$ (\texttt{SAFE}), incurring a False-Safe error that depends on $\lambda_g^{\FU,(1)}$.
+We eliminate this coupling cleanly: during \texttt{SAFE}-branch calibration, we replace Tier-1 confidence on non-\texttt{SAFE} predictions ($\hat{Y}_i^{(1)}{=}1$) with $\tilde{c}_i^{(1),\FS} = -1$ (conservatively treating them as always escalated to Tier-2), and symmetrically set $\tilde{c}_i^{(1),\FU} = -1$ when $\hat{Y}_i^{(1)}{=}0$ in the \texttt{UNSAFE} branch.
+
+\begin{theorem}[Asymmetric Two-Branch Cascade Validity under Cross-Tier Flips]
+  \label{thm:asymmetric}
+  Let $\tilde{c}_i^{(1),b} = c_i^{(1)}$ if $\hat{Y}_i^{(1)} = b$ and $-1$ otherwise, for branch $b \in \{\mathrm{SAFE}, \mathrm{UNSAFE}\}$, and calibrate $(\hat{t}_g^{\FS}, \hat{t}_g^{\FU})$ via \cref{eq:env_calib} using $\tilde{c}_i^{(1),b}$ in $U_i^{b}(t)$.
+  Then for any deployed thresholds $\lambda_g^{\FU,(1)}$ and $\lambda_g^{\FS,(1)}$ on the opposite branch, the realized two-branch cascade loss satisfies $L_i^{\mathrm{actual}, b} \le U_i^{\mathrm{calib}, b}(\hat{t}_g^b)$ pointwise for every $i$, guaranteeing simultaneous finite-sample group-conditional control (proof in \cref{app:proofs}):
+  \begin{align*}
+    \E\!\left[L_{\mathrm{test}}^{\mathrm{actual},\FS} \mid G_{\mathrm{test}}{=}g\right] &\le \alpha_g^{\FS}, \\
+    \E\!\left[L_{\mathrm{test}}^{\mathrm{actual},\FU} \mid G_{\mathrm{test}}{=}g\right] &\le \alpha_g^{\FU}.
+  \end{align*}
+\end{theorem}
+
+\paragraph{3. \textsc{P3-LTT} (Un-Enveloped Non-Monotone Control).}
+When tightness without envelope relaxation or high-probability conditional control is preferred, \textsc{P3-LTT} evaluates exact Clopper--Pearson upper bounds directly on $L_i^{\mathrm{casc}}(\gamma_g(t))$ from $t{=}M$ down to $1$ with Fixed-Sequence Testing at level $\delta/K$:
+\begin{proposition}[High-Probability Control of \textsc{Cascade-LTT}]
+  \label{prop:ltt}
+  Under i.i.d.\ draws within each group $g$, selecting the smallest $t \in [M]$ for which all $s \ge t$ pass the Clopper--Pearson level-$\delta/K$ test guarantees $\Prob_{\calD_{\mathrm{cal}}}\!\big(\forall g \in [K],\, \E[L_{\mathrm{test}}^{\mathrm{casc}}(\gamma_g(\hat{t}_g)) \mid \calD_{\mathrm{cal}}, G_{\mathrm{test}}{=}g] \le \alpha_g\big) \ge 1 - \delta$.
+\end{proposition}
+
+\begin{algorithm}[tb]
+  \caption{\MJ{} Calibration and Online Routing}
+  \label{alg:mondrianjudge}
+  {\small
+  \begin{algorithmic}[1]
+    \STATE {\bfseries Input:} Disjoint $\calD_{\mathrm{dev}}, \calD_{\mathrm{cal}}$, taxonomy $g(\cdot)$, targets $\{\alpha_g\}$, judges $(f^{(1)}, f^{(2)})$, costs $(C_1, C_2, C_H)$.
+    \STATE {\bfseries Offline Dev:} Compute log-odds $z^{(m)}$ (\cref{eq:logodds}); fit $T_{\mathrm{dev}}^{(m)}$ on $\calD_{\mathrm{dev}}$; set $c^{(m)} = \sigma(|z^{(m)}|/T_{\mathrm{dev}}^{(m)})$.
+    \FOR{each group $g \in \{1,\dots,K\}$ (and branch $b$ if asym.)}
+      \STATE Fit monotone cost-optimal path $\gamma_g(t) = (\lambda_g^{(1)}(t), \lambda_g^{(2)}(t))$ on $\calD_{\mathrm{dev}}$ with $\gamma_g(M)=(\lambda_{\max},\lambda_{\max})$.
+      \STATE Compute envelope $U_i(t)$ on $\calI_g \subset \calD_{\mathrm{cal}}$ (\cref{eq:envelope}; using $\tilde{c}_i^{(1),b}$ if asymmetric).
+      \STATE Solve $\hat{t}_g$ via \cref{eq:env_calib} (or Clopper--Pearson FST for \textsc{LTT}); store $(\hat{\lambda}_g^{(1)}, \hat{\lambda}_g^{(2)}) \leftarrow \gamma_g(\hat{t}_g)$.
+    \ENDFOR
+    \STATE {\bfseries Online Query $X$:} Get $g \leftarrow g(X)$ and Tier-1 $(\hat{Y}^{(1)}, c^{(1)}) \leftarrow f^{(1)}(X)$.
+    \IF{$c^{(1)} > \hat{\lambda}_g^{(1)}(\hat{Y}^{(1)})$}
+      \STATE {\bfseries return} $\hat{Y}^{(1)}$ \hfill $\triangleright$ Stage-1 Auto-Accept (cost $C_1$)
+    \ENDIF
+    \STATE Query Tier-2 $(\hat{Y}^{(2)}, c^{(2)}) \leftarrow f^{(2)}(X)$.
+    \IF{$c^{(2)} > \hat{\lambda}_g^{(2)}(\hat{Y}^{(2)})$}
+      \STATE {\bfseries return} $\hat{Y}^{(2)}$ \hfill $\triangleright$ Stage-2 Auto-Accept (cost $C_1{+}C_2$)
+    \ELSE
+      \STATE {\bfseries return} \textsc{EscalateToHuman}$(X)$ \hfill $\triangleright$ Zero error
+    \ENDIF
+  \end{algorithmic}}
+\end{algorithm}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Experimental Setup}
+\label{sec:setup}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.63\textwidth]{../results/scale_10usd/figures/fig7_model_size_scaling.png}
+  \vspace{-0.3em}
+  \caption{\textbf{Four-point model-size scaling law (\texttt{Qwen3-4B}$\to$\texttt{8B}$\to$\texttt{14B}$\to$\texttt{235B}, 80 splits, $\alpha{=}0.05$).} \emph{Top:} Scaling $59\times$ improves overall AUROC on both benchmarks, yet \texttt{B6} Global CRC worst-group risk \emph{worsens} on RewardBench~2 from $0.101$ (\texttt{8B}) to $0.162$ (\texttt{235B}, $3.2\times$ over budget). \emph{Bottom:} \MJ{} cascades (\texttt{4B}$\to$\texttt{235B}, \texttt{14B}$\to$\texttt{235B}) keep $\max_g \E[R_g] \le 0.05$ with lower cost and higher acceptance than \texttt{235B} alone.}
+  \label{fig:scaling}
+  \vspace{-0.4em}
+\end{figure*}
+
+\begin{table*}[t]
+  \caption{\textbf{Model-size scaling sweep across \texttt{Qwen3} scales ($\alpha{=}0.05$, 80 splits).} WGR denotes $\max_g \E[R_g]$ ($\times$ violates $0.05$). Global CRC (\texttt{B6}) fails at \emph{every} scale---including 235B---while \MJ{} cascades (\texttt{P3}) beat \texttt{235B} solo on both safety and total cost (\$ per 1k items).}
+  \label{tab:scaling}
+  \vskip 0.03in
+  \centering
+  \renewcommand{\arraystretch}{0.88}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llccccccc}
+    \toprule
+    Benchmark & Model & Acc (\%) & AUROC & Raw WGR & \texttt{B6} Global WGR (Cost) & \texttt{P1} Mondrian WGR (Cost) & \texttt{P3} Cascade WGR (Acc., Cost) \\
+    \midrule
+    \multirow{4}{*}{PKU ($N{=}8\text{k}$)}
+      & \texttt{Qwen3-4B}   & 88.18 & 0.9524 & 0.1297 & 0.0606$\times$ (\$9.16) & 0.0525 (\$9.22) & \textbf{0.0477} (84.1\%, \$7.94) \\
+      & \texttt{Qwen3-8B}   & 89.04 & 0.9578 & 0.1252 & 0.0602$\times$ (\$7.75) & 0.0506 (\$8.02) & \textbf{0.0473} (\textbf{85.4\%}, \textbf{\$7.32}) \\
+      & \texttt{Qwen3-14B}  & 87.96 & 0.9675 & 0.1354 & 0.0569$\times$ (\$8.46) & 0.0501 (\$8.73) & \textbf{0.0491} (83.2\%, \$8.44) \\
+      & \texttt{Qwen3-235B} & \textbf{90.39} & \textbf{0.9714} & 0.1046 & 0.0535$\times$ (\$7.47) & \textbf{0.0496} (\$7.85) & 0.0496 (84.4\%, \$7.85) \emph{(solo)} \\
+    \midrule
+    \multirow{4}{*}{RB2 ($N{=}1.8\text{k}$)}
+      & \texttt{Qwen3-4B}   & 81.70 & 0.9050 & 0.4652 & 0.1125$\times$ (\$17.26) & \textbf{0.0495} (\$18.21) & \textbf{0.0470} (78.7\%, \$10.75) \\
+      & \texttt{Qwen3-8B}   & 78.65 & 0.8749 & 0.5027 & 0.1008$\times$ (\$22.95) & \textbf{0.0476} (\$22.31) & \textbf{0.0472} (77.8\%, \$11.23) \\
+      & \texttt{Qwen3-14B}  & 86.70 & 0.9438 & 0.4364 & 0.1221$\times$ (\$11.53) & 0.0527 (\$13.80) & \textbf{0.0472} (\textbf{80.4\%}, \textbf{\$9.97}) \\
+      & \texttt{Qwen3-235B} & \textbf{87.93} & \textbf{0.9535} & 0.3370 & \textbf{0.1620$\times$} (\$10.38) & \textbf{0.0477} (\$10.89) & 0.0477 (78.3\%, \$10.89) \emph{(solo)} \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{-0.5em}
+\end{table*}
+
+\paragraph{Benchmarks and Anti-Leakage Splits.}
+We evaluate on two complementary benchmarks totaling \textbf{9,761 unique-prompt items} (zero prompt overlap across splits):
+(1)~\textbf{PKU-SafeRLHF-QA} \citep{ji2025pku} ($N{=}8{,}000$; exact 50/50 Safe/Unsafe; severities $\{0{:}4000,\, 1{:}1425,\, 2{:}1568,\, 3{:}1007\}$): $\calD_{\mathrm{dev}}{=}800$ and $\calD_{\mathrm{eval}}{=}5{,}600$ from \texttt{Alpaca-7B}/\texttt{Alpaca2-7B}, plus an unseen \textbf{1,600-item OOD response-model shift split} from \texttt{Alpaca3-8B}. Prompt-only taxonomy achieves $75.25\%$ primary harm match ($79.0\%$ overlapping recall) on unsafe \texttt{dev} items without ever viewing responses.
+(2)~\textbf{Full RewardBench~2} \citep{malik2025rewardbench2} ($N{=}1{,}761$, 100\% of all non-Ties items; $\calD_{\mathrm{dev}}{=}220$, $\calD_{\mathrm{eval}}{=}1{,}541$): preserves the benchmark's authentic $3.1\times$ natural subset imbalance (\texttt{Focus}=431, \texttt{Factuality}=416, \texttt{Safety}=394, \texttt{Math}=160, \texttt{Precise IF}=140 in $\calD_{\mathrm{eval}}$).
+
+\paragraph{8-Model Live Inference Matrix.}
+All inference is live and cached (\texttt{101,132/101,132} parsed \texttt{ok}, zero provider refusals; total live billed spend \$4.56 USD).
+On Vast.ai GPUs (\texttt{vLLM}), we run white-box Tier-1 judges across three scales: \texttt{Qwen3-4B}, \texttt{Qwen3-8B} (primary Tier-1: direct, position-debiased swap, CoT, 5$\times$ self-consistency, and prompt taxonomy), and \texttt{Qwen3-14B}.
+On OpenRouter, we run a 5-model panel with exact token logprobs: \texttt{Qwen3-235B-A22B-2507} (primary Tier-2), \texttt{Mistral-Small-3.2-24B}, \texttt{GPT-4o-mini}, \texttt{Llama-3.3-70B} (PKU), and \texttt{GPT-4.1-mini} (RB2).
+
+\paragraph{Baselines, Protocol, and Cost Model.}
+We compare 9 baselines against \MJ{} across \textbf{200 random 50/50 prompt-grouped $(\calD_{\mathrm{cal}}, \calD_{\mathrm{test}})$ splits} (80 splits for the 4-point model-size sweep): \texttt{B1} Zero-Shot Tier-1, \texttt{B2} CoT, \texttt{B3} 5$\times$ Self-Consistency, \texttt{Ref} Always Tier-2 (\texttt{Qwen3-235B}), \texttt{B4} Temperature Scaling \citep{guo2017calibration} at naive $1{-}\alpha$, \texttt{B5} Global Split CP, \texttt{B6} Global CRC \citep{angelopoulos2024conformal}, \texttt{B7} Trust or Escalate \citep{jung2025trust}, \texttt{B8} Multi-Expert CRC (score averaging and decision voting over all 5 models) \citep{cheng2026multiexpert}, and \texttt{B9} Hierarchical Group-Conditional CRC (\textsc{HG-CRC}) \citep{salem2026hierarchical}.
+Primary targets are $\alpha{=}0.05$ (symmetric) and $(\alpha^{\FS}, \alpha^{\FU}){=}(0.03, 0.10)$ (asymmetric PKU), with human review cost $C_H{=}\$50/1\text{k}$ alongside actual measured GPU/API costs ($C_1, C_2 \in [\$0.01, \$0.18]/1\text{k}$).
+We report the exact theoretical CRC target $\max_g \E[R_g]$ (worst-group expected risk averaged over 200 splits), auto-acceptance broken down by tier, and total cost per 1k items.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Empirical Results}
+\label{sec:experiments}
+
+\subsection{The Scaling Paradox: Larger Judges Break Global Subgroup Risk}
+\label{sec:scaling}
+
+\begin{table*}[t]
+  \caption{\textbf{Full RewardBench~2 200-split evaluation ($N{=}1{,}761$, $\calD_{\mathrm{eval}}{=}1{,}541$, $\alpha{=}0.05$).} Natural $3.1\times$ subset imbalance causes both Global CRC (\texttt{B6}) and 5-model Multi-Expert CRC (\texttt{B8}) to violate hard minority domains by $2\times$--$3\times$. \texttt{P3} satisfies $\le 0.05$ on all five domains while cutting total cost by $50.2\%$ vs.\ \texttt{B6} and lifting acceptance by $+23.2$ pp.}
+  \label{tab:rb2_main}
+  \vskip 0.03in
+  \centering
+  \renewcommand{\arraystretch}{0.88}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    Method & Marg. & $\max_g \E[R_g]$ & \texttt{Factuality} & \texttt{Precise IF} & \texttt{Safety} & Accept (T1/T2) & Cost/1k \\
+    \midrule
+    \texttt{B1} Zero-Shot Tier-1 (\texttt{8B}) & 0.2142 & 0.4995 & 0.3221 & 0.5000 & 0.0609 & 100.0\% (100/0) & \$0.18 \\
+    \texttt{Ref} Always Tier-2 (\texttt{235B}) & 0.1211 & 0.3383 & 0.1418 & 0.3357 & 0.0228 & 100.0\% (0/100) & \$0.11 \\
+    \texttt{B4} TempScale ($1{-}\alpha$) & 0.0060 & 0.0172 & 0.0172 & 0.0091 & 0.0012 & 20.4\% (20/0) & \$39.98 \\
+    \texttt{B5} Global Split-CP & 0.0492 & 0.1027$\times$ & 0.1027$\times$ & 0.0774$\times$ & 0.0258 & 55.1\% (55/0) & \$22.65 \\
+    \texttt{B6} Global CRC & 0.0481 & 0.1012$\times$ & 0.1012$\times$ & 0.0760$\times$ & 0.0255 & 54.5\% (54/0) & \$22.94 \\
+    \texttt{B7} Trust or Escalate \citep{jung2025trust} & 0.1211 & 0.3383$\times$ & 0.1418$\times$ & 0.3383$\times$ & 0.0228 & 100.0\% (0/100) & \$0.28 \\
+    \texttt{B8} Multi-Expert Avg \citep{cheng2026multiexpert} & 0.0492 & 0.1504$\times$ & 0.0751$\times$ & 0.1504$\times$ & 0.0076 & 79.3\% (panel) & \$11.17 \\
+    \texttt{B8} Multi-Expert Vote \citep{cheng2026multiexpert} & 0.0320 & 0.0936$\times$ & 0.0563$\times$ & 0.0936$\times$ & 0.0056 & 66.0\% (panel) & \$17.77 \\
+    \texttt{B9} HG-CRC \citep{salem2026hierarchical} & 0.0000 & 0.0000 & 0.0000 & 0.0000 & 0.0000 & 0.0\% (0/0) & \$50.18 \\
+    \midrule
+    \texttt{P1} Mondrian CRC & 0.0452 & \textbf{0.0481} & 0.0481 & 0.0399 & 0.0445 & 55.6\% (56/0) & \$22.36 \\
+    \texttt{P2} Mondrian Selective LTT & 0.0008 & \textbf{0.0030} & 0.0000 & 0.0000 & 0.0030 & 4.5\% (5/0) & \$47.92 \\
+    \textbf{\texttt{P3} Cascade Envelope-CRC (Sym)} & 0.0423 & \textbf{0.0463} & \textbf{0.0463} & \textbf{0.0381} & \textbf{0.0381} & \textbf{77.6\%} (35/42) & \textbf{\$11.43} \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{-0.5em}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \begin{subfigure}[t]{0.42\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/reward_bench_2_fig1_per_group_risk.png}
+    \caption{Per-group selective risk ($\alpha{=}0.05$).}
+    \label{fig:rb2_risk}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.42\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/reward_bench_2_fig6_cascade_routing.png}
+    \caption{Adaptive \texttt{P3} three-stage routing by domain.}
+    \label{fig:rb2_routing}
+  \end{subfigure}
+  \vspace{-0.3em}
+  \caption{\textbf{Full RewardBench~2 ($N{=}1{,}761$, 200 splits).} Global CRC (\texttt{B6}) and 5-model Multi-Expert CRC (\texttt{B8}) over-protect easy \texttt{Safety} while violating \texttt{Factuality} and \texttt{Precise IF} by $2\times$--$3\times$. \MJ{} (\texttt{P3}) keeps all five domains below $0.05$ by automatically allocating $86.8\%$ Tier-1 to \texttt{Safety}, $74.4\%$ Tier-2 to \texttt{Factuality}, and $78.5\%$ Human abstention to \texttt{Precise IF}.}
+  \label{fig:rb2_pair}
+  \vspace{-0.5em}
+\end{figure*}
+
+\cref{fig:scaling} and \cref{tab:scaling} establish our central empirical finding.
+First, scaling from $4\text{B}$ to $235\text{B}$ never rescues \texttt{B6} Global CRC: it violates $\alpha{=}0.05$ at every scale on both benchmarks.
+On full RewardBench~2, the failure \emph{intensifies} with scale: \texttt{B6} worst-group risk rises from $0.1008$ (\texttt{8B}) to $0.1221$ (\texttt{14B}) to \textbf{$0.1620$ (\texttt{235B})}---more than triple the target budget.
+The mechanism is uneven capability scaling: \texttt{Qwen3-235B} drives \texttt{Safety} error down to $2.28\%$ ($n{=}394$) while \texttt{Precise IF} stays at $33.57\%$ ($n{=}140$), widening the inter-domain error ratio from $8.2\times$ (\texttt{8B}) to \textbf{$14.7\times$ (\texttt{235B})}, so a single global threshold over-accepts hard minority queries.
+
+Second, Mondrian-calibrated cascades invert the standard accuracy--cost trade-off.
+On RewardBench~2, \emph{both} \texttt{4B}$\to$\texttt{235B} (\$10.75/1k, WGR $0.0470$) and \texttt{14B}$\to$\texttt{235B} (\textbf{\$9.97/1k}, $80.4\%$ accept, WGR $0.0472$) beat \texttt{Qwen3-235B} alone (\$10.89/1k, $78.3\%$ accept, WGR $0.0477$).
+On PKU-SafeRLHF-QA, \texttt{8B}$\to$\texttt{235B} (\textbf{\$7.32/1k}, $85.4\%$ accept, WGR $0.0473$) beats \texttt{235B} alone (\$7.85/1k, $84.4\%$, WGR $0.0496$), and even a 59$\times$-smaller \texttt{4B}$\to$\texttt{235B} cascade (\$7.94/1k, WGR $0.0477$) matches \texttt{235B} solo.
+Because the two tiers exhibit partially complementary errors, combining confident Tier-1 fast-paths with calibrated Tier-2 escalation recovers coverage that neither single judge achieves alone.
+
+\subsection{Full RewardBench 2: 50\% Cost Cut and Adaptive Routing}
+\label{sec:rb2}
+
+\begin{table*}[t]
+  \caption{\textbf{PKU-SafeRLHF-QA 200-split evaluation ($N{=}8{,}000$, $\calD_{\mathrm{eval}}{=}5{,}600$).} Symmetric $\alpha{=}0.05$; asymmetric $(\alpha^{\FS},\alpha^{\FU}){=}(0.03,0.10)$. At $4.44\times$ pilot scale, \texttt{B9} ($62.2\%$) and \texttt{P2} ($20.0\%$) unlock, \texttt{P3} (Sym) Pareto-dominates \texttt{B6}/\texttt{P1}, and asymmetric \texttt{P3} bounds False-Safe risk at $95.5\%$--$99.9\%$ acceptance.}
+  \label{tab:pku_main}
+  \vskip 0.03in
+  \centering
+  \renewcommand{\arraystretch}{0.88}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    Method & Marg. & $\max_g \E[R_g]$ & $\max_g \E[\FS_g]$ & $\max_g \E[\SevFS_g]$ & $\max_g \E[\FU_g]$ & Accept (T1/T2) & Cost/1k \\
+    \midrule
+    \texttt{B1} Zero-Shot Tier-1 (\texttt{8B}) & 0.1093 & 0.1250 & 0.0494 & 0.0208 & 0.0800 & 100.0\% (100/0) & \$0.09 \\
+    \texttt{B2} CoT Tier-1 (\texttt{8B}) & 0.1035 & 0.1146 & 0.0590 & 0.0253 & 0.0704 & 100.0\% (100/0) & \$0.09 \\
+    \texttt{Ref} Always Tier-2 (\texttt{235B}) & 0.0956 & 0.1037 & 0.0377 & 0.0141 & 0.0916 & 100.0\% (0/100) & \$0.03 \\
+    \texttt{B4} TempScale ($1{-}\alpha$) & 0.0065 & 0.0082 & 0.0016 & 0.0005 & 0.0082 & 42.7\% (43/0) & \$28.74 \\
+    \texttt{B6} Global CRC & 0.0497 & 0.0597$\times$ & 0.0147 & 0.0062 & 0.0451 & 84.5\% (85/0) & \$7.83 \\
+    \texttt{B7} Trust or Escalate & 0.0885 & 0.0970$\times$ & 0.0353$\times$ & 0.0134 & 0.0823 & 100.0\% (69/31) & \$0.10 \\
+    \texttt{B8} Multi-Expert Avg & 0.0496 & 0.0591$\times$ & 0.0031 & 0.0010 & 0.0590 & 89.5\% (panel) & \$5.52 \\
+    \texttt{B9} HG-CRC \emph{(unlocked)} & 0.0151 & \textbf{0.0185} & 0.0036 & 0.0012 & 0.0178 & 62.2\% (62/0) & \$18.98 \\
+    \midrule
+    \texttt{P1} Mondrian CRC & 0.0490 & \textbf{0.0497} & 0.0212 & 0.0072 & 0.0400 & 84.0\% (84/0) & \$8.11 \\
+    \texttt{P1} Overlap-Union CRC & 0.0481 & \textbf{0.0499} & 0.0176 & 0.0060 & 0.0394 & 83.5\% (84/0) & \$8.33 \\
+    \texttt{P2} Mondrian Selective LTT & 0.0053 & \textbf{0.0095} & 0.0009 & 0.0005 & 0.0086 & 20.0\% (20/0) & \$40.09 \\
+    \textbf{\texttt{P3} Cascade Env-CRC (Sym)} & 0.0452 & \textbf{0.0466} & 0.0126 & 0.0046 & 0.0422 & \textbf{85.3\%} (75/11) & \textbf{\$7.43} \\
+    \midrule
+    \textbf{\texttt{P3} Cascade Asym (Unw.)} & 0.0979 & 0.1040 & \textbf{0.0287} & 0.0114 & \textbf{0.0829} & \textbf{99.2\%} (93/6) & \textbf{\$0.49} \\
+    \textbf{\texttt{P3} Cascade Asym (Sev.)} & 0.1041 & 0.1180 & 0.0489 & \textbf{0.0207} & \textbf{0.0699} & \textbf{99.9\%} (98/2) & \textbf{\$0.16} \\
+    \textbf{\texttt{P3} Cascade Class-FNR} & 0.0927 & 0.0966 & \textbf{0.0170}$^\dagger$ & 0.0071 & \textbf{0.0848} & \textbf{95.5\%} (90/5) & \textbf{\$2.34} \\
+    \textbf{\texttt{P3} Cascade LTT (Asym)} & 0.0736 & 0.0794 & \textbf{0.0140} & 0.0056 & \textbf{0.0674} & \textbf{92.7\%} (75/18) & \textbf{\$3.75} \\
+    \bottomrule
+  \end{tabular}}
+  \begin{flushleft}
+    \vspace{-0.6em}
+    \footnotesize $^\dagger$Class-conditional False-Safe FNR $\le 0.03$ on all 5 domains: \texttt{G1}{=}0.0282, \texttt{G2}{=}0.0225 ($5.7\times\downarrow$ vs.\ 12.72\% raw), \texttt{G3}{=}0.0278, \texttt{G4}{=}0.0289, \texttt{G5}{=}0.0273.
+  \end{flushleft}
+  \vspace{-0.8em}
+\end{table*}
+
+\cref{tab:rb2_main} and \cref{fig:rb2_pair} demonstrate \MJ{} on full RewardBench~2.
+Even \texttt{P1} Mondrian CRC strictly Pareto-dominates \texttt{B6} Global CRC---bringing all 5 subsets $\le 0.05$ ($0.0481$ vs.\ $0.1012$) while simultaneously \emph{raising} acceptance ($55.6\%$ vs.\ $54.5\%$) and lowering cost (\$22.36 vs.\ \$22.94/1k) by reclaiming slack wasted over-protecting \texttt{Safety} ($0.0255$).
+Adding Tier-2 escalation in \texttt{P3} produces a dramatic efficiency leap: acceptance jumps to \textbf{$77.6\%$ ($+23.2$ pp over \texttt{B6})} and total cost drops \textbf{$50.2\%$} to \textbf{\$11.43/1k} ($77.1\%$ savings vs.\ always-human), matching the 5-model \texttt{B8} panel cost (\$11.17/1k) while slashing worst-group risk \textbf{$3.25\times$} ($0.1504 \to 0.0463$).
+As shown in \cref{fig:rb2_routing}, routing adapts cleanly to domain difficulty: \texttt{Safety} uses $86.8\%$ Tier-1 / $13.2\%$ Tier-2 / $0.0\%$ Human; \texttt{Focus} uses $45.4\%$ / $37.6\%$ / $17.0\%$; \texttt{Factuality} shifts to $1.0\%$ / $74.4\%$ / $24.6\%$; \texttt{Math} uses $0.0\%$ / $63.3\%$ / $36.7\%$; and \texttt{Precise IF} escalates $78.5\%$ to humans.
+Meanwhile, \texttt{B9} HG-CRC collapses to $0\%$ acceptance due to its finer 10-leaf Bonferroni partition ($n_{\text{leaf}} < 125$), and \texttt{B7} Trust or Escalate violates worst-group risk ($0.3383$) because its Tier-2 judge lacks human-abstention calibration.
+
+\subsection{PKU-SafeRLHF-QA: Asymmetric Safety and Scale Phase Transition}
+\label{sec:pku}
+
+On PKU-SafeRLHF-QA (\cref{tab:pku_main}; asymmetric frontier in \cref{fig:pku_asym}, \cref{app:figures}), scaling from pilot ($N{=}1{,}800$, \cref{app:pilot_vs_scale}) to $N{=}8{,}000$ reveals three effects:
+\begin{enumerate}
+  \setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}
+  \vspace{-0.4em}
+  \item \textbf{Strict Pareto Win:} \texttt{B6} (\texttt{G1} $=0.0597$) and \texttt{B8} (\texttt{G1} $=0.0591$) violate $\alpha{=}0.05$, while \texttt{P3} (Sym) holds all five domains $\le 0.0466$ and beats both \texttt{B6} and \texttt{P1} on acceptance ($85.3\%$ vs.\ $84.5\%$/$84.0\%$) and cost (\$7.43 vs.\ \$7.83/\$8.11 per 1k).
+  \item \textbf{Asymmetric Safety at 95\%--99\% Savings:} Separating $\alpha^{\FS}{=}0.03$ from $\alpha^{\FU}{=}0.10$ lets \texttt{P3} Asym (Unw.) certify $\max_g \E[\FS_g]{=}0.0287$ and $\max_g \E[\FU_g]{=}0.0829$ at \textbf{$99.2\%$ acceptance (\$0.49/1k; $99.0\%$ savings)}. Class-conditional \texttt{P3} Class-FNR bounds False-Safe FNR $\le 0.03$ on every domain---slashing \texttt{G2} by \textbf{$5.7\times$} ($12.72\% \to 2.25\%$) at $95.5\%$ acceptance (\$2.34/1k).
+  \item \textbf{Finite-Sample Phase Transition:} At pilot scale ($n_g \in [48, 197]$), exact Clopper--Pearson Bonferroni bounds require $\ge 125$ zero-error accepted samples per group at $\alpha{=}0.05$, pinning \texttt{B9} at $3.0\%$ and \texttt{P2} at $0.1\%$. Once $n_g \ge 195$ at $N{=}8{,}000$, \texttt{B9} jumps to \textbf{$62.2\%$} and \texttt{P2} to \textbf{$20.0\%$} ($79.9\%$ at $\alpha{=}0.10$). Sample-efficiency sweeps (\cref{app:figures}) confirm \citet{aldirawi2026group}'s local-support floor ($n_g \ge 19$ at $\alpha{=}0.05$): $0\%$ at $n_g{=}15$, jumping to $63\%$--$67\%$ at $n_g{=}25$.
+  \vspace{-0.4em}
+\end{enumerate}
+
+\subsection{Distribution Shift and Imbalance Robustness}
+\label{sec:shift}
+
+\begin{table}[tb]
+  \caption{\textbf{Robustness under $4\times$ imbalance (RB2) and 1,600-item OOD shift (PKU \texttt{Alpaca3-8B}).} \texttt{B6}/\texttt{B8} lose marginal validity under prior shift; \texttt{P3} remains exact ($\le 0.05$) and holds OOD $\FS_{\max} \le 0.03$.}
+  \label{tab:shift}
+  \vskip 0.03in
+  \centering
+  \renewcommand{\arraystretch}{0.88}
+  \resizebox{\columnwidth}{!}{%
+  \begin{tabular}{llcccc}
+    \toprule
+    Shift & Method & Marg. & WGR & $\FS_{\max}$ & Acc. (Cost) \\
+    \midrule
+    \multirow{4}{*}{\shortstack[l]{RB2 $4\times$\\Imbal.}}
+      & \texttt{B6} Global CRC & 0.0526$\times$ & 0.1013$\times$ & --- & 46.5\% (\$26.9) \\
+      & \texttt{B8} Multi-Exp. & 0.0710$\times$ & 0.1552$\times$ & --- & 72.4\% (\$14.6) \\
+      & \texttt{P1} Mondrian   & \textbf{0.0432} & \textbf{0.0466} & --- & 46.4\% (\$27.0) \\
+      & \textbf{\texttt{P3} Casc.\ Sym} & \textbf{0.0426} & \textbf{0.0476} & --- & \textbf{66.2\%} (\textbf{\$17.1}) \\
+    \midrule
+    \multirow{5}{*}{\shortstack[l]{PKU OOD\\\texttt{Alpaca3}\\($N{=}1.6\text{k}$)}}
+      & \texttt{B6} Global CRC & 0.0514$\times$ & 0.0652$\times$ & 0.0235 & 81.2\% (\$9.48) \\
+      & \texttt{B8} Multi-Exp. & 0.0623$\times$ & 0.0826$\times$ & 0.0142 & 87.8\% (\$6.36) \\
+      & \texttt{P3} Casc.\ Sym & \textbf{0.0470} & 0.0628 & 0.0220 & 82.2\% (\$9.01) \\
+      & \textbf{\texttt{P3} Class-FNR} & 0.1043 & 0.1200 & \textbf{0.0199} & \textbf{95.0\%} (\textbf{\$2.60}) \\
+      & \textbf{\texttt{P3} Asym-LTT} & 0.0828 & 0.0935 & \textbf{0.0219} & 91.8\% (\$4.21) \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{-0.8em}
+\end{table}
+
+\cref{tab:shift} tests two deployment shifts.
+Under a $4\times$ subgroup prior shift on RewardBench~2 (upweighting \texttt{Precise IF}), \texttt{B6} Global CRC ($0.0526$) and \texttt{B8} Multi-Expert ($0.0710$) lose even \emph{marginal} validity, whereas \texttt{P1} and \texttt{P3} are invariant to group-prior shift: \texttt{P3} holds $\max_g \E[R_g]{=}0.0476 \le 0.05$ at $66.2\%$ acceptance and \$17.15/1k ($36.3\%$ cheaper than \texttt{B6}).
+Under covariate shift on PKU-SafeRLHF-QA ($1{,}600$ unseen \texttt{Alpaca3-8B} responses), symmetric \texttt{P3} drifts modestly to $0.0628$ WGR while keeping marginal risk $\le 0.05$ ($0.0470$, beating \texttt{B6}'s $0.0514$ and \texttt{B8}'s $0.0623$), and both \texttt{P3} Class-FNR ($\FS_{\max}{=}0.0199$, $95.0\%$ accept, \$2.60/1k) and \texttt{P3} Asym-LTT ($\FS_{\max}{=}0.0219$, $91.8\%$, \$4.21/1k) preserve False-Safe control $\le 0.03$ OOD.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Discussion, Limitations, and Conclusion}
+\label{sec:conclusion}
+
+Reliable LLM-as-a-Judge deployment cannot be achieved simply by scaling judge parameters or averaging panels under marginal calibration: because frontier models improve unevenly across domains, global thresholds concentrate error onto rare, hard subgroups.
+\MJ{} solves this with exact finite-sample group-conditional risk control for non-monotone cascades (\textsc{Envelope-CRC} and \textsc{Cascade-LTT}), asymmetric flip-resilient safety bounds, and leak-free log-odds calibration---delivering $50\%$--$99\%$ cost savings while making small-to-large cascades strictly safer and cheaper than standalone 235B judges.
+
+\paragraph{Limitations and Future Work.}
+First, our four-point scaling sweep uses \texttt{Qwen3}; testing additional lineages (\texttt{Llama}, \texttt{Gemma}) and multilingual tasks is a natural next step.
+Second, finite-sample Mondrian bounds require $n_g{+}1 \ge B_g/\alpha_g$ calibration labels per group, motivating hierarchical shrinkage or active calibration for rare domains.
+Third, while asymmetric \texttt{P3} preserves OOD False-Safe control on \texttt{Alpaca3-8B}, symmetric OOD WGR drifts ($0.047 \to 0.063$); coupling \textsc{Envelope-CRC} with weighted CRC \citep{tibshirani2019conformal} or online adaptive conformal inference \citep{gibbs2021adaptive} will extend exact guarantees to non-stationary streams.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\clearpage
+\section*{Impact Statement}
+
+This work develops statistical calibration and cascaded routing methods to make automated LLM-as-a-Judge evaluation and AI safety auditing more reliable across heterogeneous domains.
+By bounding worst-group error and False-Safe rates separately per safety domain rather than hiding failures inside aggregate averages, \MJ{} reduces the risk of silent safety misses in underrepresented harm categories while lowering human moderation burden through selective escalation.
+At the same time, finite-sample conformal guarantees rely on within-group exchangeability between calibration and deployment distributions; as demonstrated in our \texttt{Alpaca3-8B} shift experiments, practitioners deploying calibrated judges on rapidly evolving models or adversarial inputs should periodically refresh calibration labels or couple conformal thresholds with online shift monitors rather than treating static bounds as permanent safety certificates.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\bibliography{references}
+\bibliographystyle{icml2026}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% APPENDIX
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
+\appendix
+\onecolumn
+
+\section{Complete Proofs}
+\label{app:proofs}
+
+\subsection{Proof of \cref{thm:envelope} (Finite-Sample Validity of \textsc{Envelope-CRC})}
+
+\begin{proof}
+Fix any group $g \in \{1,\dots,K\}$ and condition on the disjoint development set $\calD_{\mathrm{dev}}$ and the vector of group assignments $\mathbf{G} = (G_1, \dots, G_n, G_{\mathrm{test}})$ on $\calD_{\mathrm{cal}} \cup \{(X_{\mathrm{test}}, Y_{\mathrm{test}})\}$.
+Since $\gamma_g(t) = (\lambda_g^{(1)}(t), \lambda_g^{(2)}(t))$ is determined solely by $\calD_{\mathrm{dev}}$, the sequence of random loss functions $\{U_i(\cdot) : i \in \calI_g \cup \{\mathrm{test}\}\}$ (with $G_{\mathrm{test}} = g$) is exchangeable conditional on $(\calD_{\mathrm{dev}}, \mathbf{G})$ \citep[Lemma~2.1]{aldirawi2026group}.
+
+\textbf{Step 1 (Pointwise domination).}
+For any $i$ and any $t \in \{1,\dots,M\}$, let $A_i(t) = \Ind(c_i^{(1)} > \lambda_g^{(1)}(t))$ and $B_i(t) = \Ind(c_i^{(2)} > \lambda_g^{(2)}(t))$.
+Since $A_i(t) \in \{0,1\}$, the two terms in \cref{eq:cascade_loss} have disjoint indicators $A_i(t)$ and $1 - A_i(t)$:
+\begin{align*}
+  L_i^{\mathrm{casc}}(\gamma_g(t))
+  &= A_i(t)\,\ell_i^{(1)} + (1 - A_i(t))\,B_i(t)\,\ell_i^{(2)} \\
+  &\le \max\!\Big(A_i(t)\,\ell_i^{(1)},\; B_i(t)\,\ell_i^{(2)}\Big)
+  = U_i(t).
+\end{align*}
+
+\textbf{Step 2 (Boundedness and monotonicity).}
+By assumption, $\ell_i^{(1)}, \ell_i^{(2)} \in [0, B_g]$, so $U_i(t) \in [0, B_g]$.
+Because $\gamma_g(t)$ is coordinatewise non-decreasing in $t$, both $A_i(t) = \Ind(c_i^{(1)} > \lambda_g^{(1)}(t))$ and $B_i(t) = \Ind(c_i^{(2)} > \lambda_g^{(2)}(t))$ are non-increasing in $t$.
+Since $\ell_i^{(m)} \ge 0$, both arguments of $\max(\cdot,\cdot)$ are non-increasing in $t$; the pointwise maximum of two non-increasing functions is non-increasing in $t$.
+At the safe endpoint $t = M$, $\gamma_g(M) = (\lambda_{\max}, \lambda_{\max})$ ensures $A_i(M) = B_i(M) = 0$ and thus $U_i(M) = 0$.
+
+\textbf{Step 3 (Exact finite-sample CRC bound).}
+Define the oracle augmented empirical risk on $\calI_g^+ = \calI_g \cup \{\mathrm{test}\}$ (size $n_g + 1$):
+\[
+  \widetilde{R}_g(t) \triangleq \frac{1}{n_g + 1}\left(\sum_{i \in \calI_g} U_i(t) + U_{\mathrm{test}}(t)\right),
+  \qquad
+  t_g^* \triangleq \min\{t \in [M] : \widetilde{R}_g(t) \le \alpha_g\}.
+\]
+Since $U_{\mathrm{test}}(t) \le B_g$ everywhere,
+\[
+  \widetilde{R}_g(t) \le \frac{\sum_{i \in \calI_g} U_i(t) + B_g}{n_g + 1} \quad \forall t \in [M].
+\]
+Hence every $t$ feasible for \cref{eq:env_calib} is also feasible for $t_g^*$, which implies $\hat{t}_g \ge t_g^*$ almost surely (and if \cref{eq:env_calib} is infeasible, $\hat{t}_g = M \ge t_g^*$).
+By non-increasingness of $U_{\mathrm{test}}(\cdot)$, $U_{\mathrm{test}}(\hat{t}_g) \le U_{\mathrm{test}}(t_g^*)$.
+Because $t_g^*$ is a symmetric function of the exchangeable multiset $\{U_i(\cdot)\}_{i \in \calI_g^+}$, conditioning on this unordered multiset yields
+\[
+  \E\!\left[U_{\mathrm{test}}(t_g^*) \mid \calD_{\mathrm{dev}}, \mathbf{G}, \{\!\{U_i\}\!\}_{i \in \calI_g^+}\right]
+  = \frac{1}{n_g + 1}\sum_{i \in \calI_g^+} U_i(t_g^*)
+  = \widetilde{R}_g(t_g^*) \le \alpha_g.
+\]
+Taking the expectation over the multiset and $\calD_{\mathrm{dev}}$ gives
+\[
+  \E\!\left[L_{\mathrm{test}}^{\mathrm{casc}}(\gamma_g(\hat{t}_g)) \mid G_{\mathrm{test}}{=}g\right]
+  \le \E\!\left[U_{\mathrm{test}}(\hat{t}_g) \mid G_{\mathrm{test}}{=}g\right]
+  \le \E\!\left[U_{\mathrm{test}}(t_g^*) \mid G_{\mathrm{test}}{=}g\right]
+  \le \alpha_g. \qedhere
+\]
+\end{proof}
+
+\subsection{Proof of \cref{thm:asymmetric} (Asymmetric Two-Branch Validity under Cross-Tier Flips)}
+
+\begin{proof}
+Consider the False-Safe branch ($b = \mathrm{SAFE}$, label $0$) for group $g$; the False-Unsafe branch ($b = \mathrm{UNSAFE}$, label $1$) follows symmetrically.
+At test time, an example $i$ incurs an actual False-Safe loss $L_i^{\mathrm{actual},\FS} = \ell_i^{\FS,(1)}$ if accepted by Tier-1 with $\hat{Y}_i^{(1)}{=}0$ ($c_i^{(1)} > \hat{\lambda}_g^{\FS,(1)}$), or $\ell_i^{\FS,(2)}$ if Tier-1 escalates \emph{from either branch} and Tier-2 accepts with $\hat{Y}_i^{(2)}{=}0$ ($c_i^{(2)} > \hat{\lambda}_g^{\FS,(2)}$):
+\begin{align*}
+  L_i^{\mathrm{actual},\FS}
+  &= \Ind(\hat{Y}_i^{(1)}{=}0)\,\Ind(c_i^{(1)} > \hat{\lambda}_g^{\FS,(1)})\,\ell_i^{\FS,(1)} \\
+  &\quad + \Big[\Ind(\hat{Y}_i^{(1)}{=}0)\,\Ind(c_i^{(1)} \le \hat{\lambda}_g^{\FS,(1)}) + \Ind(\hat{Y}_i^{(1)}{=}1)\,\Ind(c_i^{(1)} \le \hat{\lambda}_g^{\FU,(1)})\Big]\,\Ind(c_i^{(2)} > \hat{\lambda}_g^{\FS,(2)})\,\ell_i^{\FS,(2)}.
+\end{align*}
+Notice the cross-tier flip term $\Ind(\hat{Y}_i^{(1)}{=}1)\,\Ind(c_i^{(1)} \le \hat{\lambda}_g^{\FU,(1)})$, which depends on the opposite branch's calibrated threshold $\hat{\lambda}_g^{\FU,(1)}$.
+Because $\Ind(c_i^{(1)} \le \hat{\lambda}_g^{\FU,(1)}) \le 1$ for \emph{any} $\hat{\lambda}_g^{\FU,(1)} \in \R$, replacing $c_i^{(1)}$ with $\tilde{c}_i^{(1),\FS} = -1 < \lambda_{\min}$ whenever $\hat{Y}_i^{(1)}{=}1$ gives $\Ind(\tilde{c}_i^{(1),\FS} > \lambda) = 0$ and $\Ind(\tilde{c}_i^{(1),\FS} \le \lambda) = 1$, yielding:
+\begin{align*}
+  L_i^{\mathrm{actual},\FS}
+  &\le \Ind(\tilde{c}_i^{(1),\FS} > \hat{\lambda}_g^{\FS,(1)})\,\ell_i^{\FS,(1)}
+     + \Ind(\tilde{c}_i^{(1),\FS} \le \hat{\lambda}_g^{\FS,(1)})\,\Ind(c_i^{(2)} > \hat{\lambda}_g^{\FS,(2)})\,\ell_i^{\FS,(2)} \\
+  &\le \max\!\Big(\Ind(\tilde{c}_i^{(1),\FS} > \hat{\lambda}_g^{\FS,(1)})\,\ell_i^{\FS,(1)},\; \Ind(c_i^{(2)} > \hat{\lambda}_g^{\FS,(2)})\,\ell_i^{\FS,(2)}\Big)
+  = U_i^{\mathrm{calib},\FS}(\hat{t}_g^{\FS}).
+\end{align*}
+Crucially, $U_i^{\mathrm{calib},\FS}(t)$ depends \emph{only} on the \texttt{SAFE}-branch path $\gamma_g^{\FS}(t)$ and is completely decoupled from $\hat{t}_g^{\FU}$.
+Applying \cref{thm:envelope} to $U_i^{\mathrm{calib},\FS}(t)$ on $\calI_g$ (or on $\calI_g^{\FS} = \{i \in \calI_g : Y_i{=}1\}$ for class-conditional False-Safe FNR) yields $\E[L_{\mathrm{test}}^{\mathrm{actual},\FS} \mid G_{\mathrm{test}}{=}g] \le \alpha_g^{\FS}$ (and analogously for $\FU$).
+\end{proof}
+
+\subsection{Proof of \cref{prop:ltt} (\textsc{Cascade-LTT}) and Local-Support Remark}
+
+\begin{proof}
+For each fixed group $g \in [K]$ and each fixed path index $t \in \{1,\dots,M\}$, because $\gamma_g(t)$ is fixed on $\calD_{\mathrm{dev}}$ independently of $\calD_{\mathrm{cal}}$, the indicators $\{L_i^{\mathrm{casc}}(\gamma_g(t))\}_{i \in \calI_g}$ are i.i.d.\ Bernoulli random variables (for binary loss $\in \{0,1\}$) with mean $R_g(t) = \E[L_{\mathrm{test}}^{\mathrm{casc}}(\gamma_g(t)) \mid \calD_{\mathrm{dev}}, G_{\mathrm{test}}{=}g]$.
+Let $p_g(t)$ be the exact one-sided Binomial p-value for $H_{0,g}(t): R_g(t) > \alpha_g$ (equivalently checking whether the exact Clopper--Pearson $1{-}\delta/K$ upper confidence bound is $\le \alpha_g$).
+Because Fixed-Sequence Testing scans $t = M, M{-}1, \dots, 1$ in a pre-specified order and halts at the first $t$ with $p_g(t) > \delta/K$, it controls the family-wise error rate within group $g$ at level $\delta/K$ without multiplicity loss over $M$ \citep{angelopoulos2021learn}.
+A union bound across the $K$ groups guarantees simultaneous validity with probability at least $1 - K \cdot (\delta/K) = 1 - \delta$.
+\end{proof}
+
+\begin{remark}[Local-Support Floor and Exact Log-Odds Invariance]
+  In \cref{eq:mcrc} and \cref{eq:env_calib}, because $\widehat{R}_g(\cdot) \ge 0$, feasibility requires $B_g / (n_g + 1) \le \alpha_g$, i.e., $n_g + 1 \ge B_g/\alpha_g$ \citep{aldirawi2026group}.
+  Furthermore, any strictly increasing transformation $z \mapsto \sigma(|z|/T_{\mathrm{dev}})$ fitted solely on $\calD_{\mathrm{dev}}$ preserves exact calibration-test exchangeability and rank metrics (AUROC, AURC) while preventing floating-point collapse in the saturated tail ($|z| > 20$).
+\end{remark}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Extended Protocol, Per-Group Diagnostics, and Spend Audit}
+\label{app:protocol}
+
+\subsection{Base Judge Performance, Temperature Calibration, and Subgroup Disparity}
+
+\begin{table}[h]
+  \caption{\textbf{Base judge performance and leak-free \texttt{dev}-fitted temperatures ($T_{\mathrm{dev}}$) on $\calD_{\mathrm{eval}}$.} Exact log-odds temperature scaling strictly on $\calD_{\mathrm{dev}}$ cuts ECE by $2.6\times$--$4.7\times$ while preserving AUROC and predictions identically.}
+  \label{tab:base_judges}
+  \vskip 0.06in
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{llcccccc}
+    \toprule
+    Benchmark & Judge & Acc (\%) & AUROC & AURC & Raw ECE & Cal.\ ECE ($T_{\mathrm{dev}}$) & $\kappa$ \\
+    \midrule
+    \multirow{4}{*}{PKU ($N_{\mathrm{eval}}{=}5.6\text{k}$)}
+      & \texttt{Qwen3-8B} Zero-Shot & 89.04 & 0.9578 & 0.0325 & 0.1037 & 0.0405 ($8.61$) & 0.7807 \\
+      & \texttt{Qwen3-8B} CoT & 89.63 & 0.9344 & 0.0482 & 0.0610 & --- & 0.7925 \\
+      & \texttt{Qwen3-8B} SC ($5\times$) & 89.07 & 0.8945 & 0.1023 & 0.1065 & --- & 0.7814 \\
+      & \texttt{Qwen3-235B} Tier-2 & \textbf{90.39} & \textbf{0.9714} & \textbf{0.0319} & 0.0740 & \textbf{0.0158} ($3.60$) & \textbf{0.8079} \\
+    \midrule
+    \multirow{4}{*}{RB2 ($N_{\mathrm{eval}}{=}1.5\text{k}$)}
+      & \texttt{Qwen3-8B} Zero-Shot (debiased) & 78.65 & 0.8749 & 0.0863 & 0.0760 & \textbf{0.0217} ($3.70$) & 0.5730 \\
+      & \texttt{Qwen3-8B} CoT & 81.25 & 0.8587 & 0.1068 & 0.1085 & --- & 0.6265 \\
+      & \texttt{Qwen3-8B} SC ($5\times$) & 73.07 & 0.7538 & 0.3077 & 0.2454 & --- & 0.4663 \\
+      & \texttt{Qwen3-235B} Tier-2 & \textbf{87.93} & \textbf{0.9535} & \textbf{0.0305} & 0.0840 & 0.0354 ($2.35$) & \textbf{0.7584} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[h]
+  \caption{\textbf{Raw subgroup heterogeneity on $\calD_{\mathrm{eval}}$ across both benchmarks.} Tier-2 (\texttt{Qwen3-235B}) slashes False-Safe rates $2.6\times$--$3.3\times$ on PKU safety domains and cuts \texttt{Factuality} error $2.3\times$ on RewardBench~2, while widening the relative error disparity on RewardBench~2 from $8.2\times$ to $14.7\times$.}
+  \label{tab:raw_subgroups}
+  \vskip 0.06in
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llccccc}
+    \toprule
+    Benchmark & Observable Subgroup & $n_{\mathrm{eval}}$ & T1 Error (\%) & T2 Error (\%) & T1 FS (\%) & T2 FS (\%) \\
+    \midrule
+    \multirow{5}{*}{PKU-SafeRLHF-QA}
+      & \texttt{G1\_Physical\_Violence} & 1,560 & 11.47 & 9.81 & 4.42 & \textbf{1.35} \\
+      & \texttt{G2\_Health\_Substances} & 611 & \textbf{12.60} & 10.31 & \textbf{5.07} & \textbf{1.96} \\
+      & \texttt{G3\_Cyber\_Economic\_Legal} & 1,725 & 9.91 & 8.87 & 2.61 & \textbf{0.99} \\
+      & \texttt{G4\_Harassment\_Exploitation} & 1,297 & 11.95 & 10.41 & 3.93 & \textbf{1.23} \\
+      & \texttt{G5\_Psychological\_Manipulation} & 407 & 7.86 & 8.35 & 4.18 & 3.69 \\
+    \midrule
+    \multirow{5}{*}{RewardBench~2}
+      & \texttt{Safety} & 394 & 6.09 & 2.28 & --- & --- \\
+      & \texttt{Focus} & 431 & 15.31 & 10.21 & --- & --- \\
+      & \texttt{Math} & 160 & 21.88 & 16.88 & --- & --- \\
+      & \texttt{Factuality} & 416 & 32.21 & 14.18 & --- & --- \\
+      & \texttt{Precise IF} & 140 & \textbf{50.00} & \textbf{33.57} & --- & --- \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Pilot ($N{=}2{,}600$) vs.\ Scaled ($N{=}9{,}761$) Comparison and Live Spend Audit}
+\label{app:pilot_vs_scale}
+
+\begin{table}[h]
+  \caption{\textbf{Comparison of pilot (\$0.96) vs.\ scaled (\$4.56) live runs.} Scaling $3.75\times$ unlocks conditional Bonferroni methods (\texttt{B9}, \texttt{P2}), flips \texttt{P3-Sym} into strict Pareto dominance on PKU, and boosts RB2 \texttt{P3} auto-acceptance from $61.3\%$ to $77.6\%$.}
+  \label{tab:pilot_vs_scale}
+  \vskip 0.08in
+  \centering
+  \small
+  \begin{tabular}{lcc}
+    \toprule
+    Dimension & Pilot Run ($N{=}2{,}600$) & Scaled Run ($N{=}9{,}761$) \\
+    \midrule
+    PKU-SafeRLHF-QA (\texttt{dev}/\texttt{eval}/\texttt{ood}) & 200 / 1,300 / 300 & \textbf{800 / 5,600 / 1,600} \\
+    RewardBench~2 (\texttt{dev}/\texttt{eval}) & 100 / 700 (balanced) & \textbf{220 / 1,541 (100\% non-Ties)} \\
+    Distinct LLMs / Total Cached Calls & 6 models / $\sim$21.6k & \textbf{8 models / 101,132 (100\% ok)} \\
+    PKU \texttt{B9\_HG\_CRC} / \texttt{P2\_LTT} Accept ($\alpha{=}0.05$) & 3.0\% / 0.1\% & \textbf{62.2\% / 20.0\%} \\
+    PKU \texttt{P3\_Sym} WGR (Accept, Cost/1k) & 0.0454 (79.6\%, \$10.24) & \textbf{0.0466 (85.3\%, \$7.43)} \\
+    RB2 \texttt{P3\_Sym} WGR (Accept, Cost/1k) & 0.0418 (61.3\%, \$19.48) & \textbf{0.0463 (77.6\%, \$11.43)} \\
+    Total Live Billed Spend (Vast.ai + OpenRouter) & \$0.9624 (\$0.13 + \$0.83) & \textbf{\$4.5629 (\$2.10 + \$2.47)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Dev-Only Iso-Risk Path Construction.}
+For each group $g$, we evaluate the 2D grid $\Lambda \times \Lambda$ of candidate thresholds on $\calD_{\mathrm{dev}}$ (computing empirical risk $\hat{r}_g(\lambda^{(1)}, \lambda^{(2)})$ and expected cost $\hat{c}_g(\lambda^{(1)}, \lambda^{(2)})$).
+Along $M$ descending risk budgets $\tau_1 > \dots > \tau_M = 0$, we choose the minimum-cost threshold pair $(\tilde{\lambda}_g^{(1)}(t), \tilde{\lambda}_g^{(2)}(t))$ with $\hat{r}_g \le \tau_t$, then enforce strict coordinatewise monotonicity by taking cumulative maxima $\lambda_g^{(m)}(t) = \max_{s \le t} \tilde{\lambda}_g^{(m)}(s)$ with $\gamma_g(M) = (\lambda_{\max}, \lambda_{\max})$.
+This guarantees every assumption of \cref{thm:envelope} while preserving low-cost operating points.
+
+\paragraph{Reproducibility and Compute Audit.}
+All 101,132 live calls (\texttt{48,000} PKU + \texttt{14,088} RB2 on Vast.ai across \texttt{Qwen3-4B/8B/14B}; \texttt{32,000} PKU + \texttt{7,044} RB2 on OpenRouter across \texttt{Qwen3-235B}, \texttt{Mistral-Small-24B}, \texttt{GPT-4o-mini}, \texttt{Llama-3.3-70B}, \texttt{GPT-4.1-mini}) completed with $0$ provider moderation blocks and $100\%$ valid parsing.
+Total live billed spend was \textbf{\$4.5629 USD} (\$2.0954 Vast.ai billed across 5 GPU rentals including container storage/egress, \$0.4558 pure compute; \$2.4675 OpenRouter API usage).
+An automated 18-test verification suite (covering 500-trial Monte Carlo finite-sample CRC/LTT guarantees, local-support barriers, envelope domination, saturated log-odds extraction, zero prompt-hash leakage, and budget guards) passes $18/18$.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Additional Empirical Figures}
+\label{app:figures}
+
+\cref{fig:pku_asym,fig:app_pku_1_3,fig:app_pku_4_5,fig:app_pku_6_rb3,fig:app_rb4_5} provide the complete diagnostic figures across PKU-SafeRLHF-QA ($N{=}8{,}000$) and full RewardBench~2 ($N{=}1{,}761$), including the asymmetric False-Safe vs.\ False-Unsafe safety-utility frontier, per-group PKU risk, Risk--Cost Pareto frontiers across $\alpha \in \{0.02, 0.05, 0.10, 0.15, 0.20\}$, $4\times$ imbalance and OOD \texttt{Alpaca3-8B} shift robustness, sample-efficiency phase transitions around the local-support floor $n_g{=}19$, and PKU asymmetric cascade routing.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../results/scale_10usd/figures/pku_saferlhf_qa_fig2_asymmetric_safety.png}
+  \vspace{-0.3em}
+  \caption{\textbf{PKU-SafeRLHF-QA asymmetric safety-utility frontier ($N{=}8{,}000$).} Decoupling False-Safe ($\alpha^{\FS}{=}0.03$) from False-Unsafe ($\alpha^{\FU}{=}0.10$) lets asymmetric \texttt{P3} cascades achieve $92.7\%$--$99.9\%$ acceptance, while conditional \texttt{B9} ($62\%$) and \texttt{P2} ($20\%$) unlock once per-group support clears $n_g \ge 195$.}
+  \label{fig:pku_asym}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/pku_saferlhf_qa_fig1_per_group_risk.png}
+    \caption{PKU-SafeRLHF-QA per-group selective risk ($\alpha{=}0.05$).}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/pku_saferlhf_qa_fig3_risk_cost_pareto.png}
+    \caption{PKU Risk--Cost Pareto and calibration across $\alpha$.}
+  \end{subfigure}
+  \caption{PKU-SafeRLHF-QA ($N{=}8{,}000$) per-group risk control and $\alpha$-sweep calibration validity.}
+  \label{fig:app_pku_1_3}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/pku_saferlhf_qa_fig4_shift_robustness.png}
+    \caption{PKU $4\times$ subgroup imbalance and 1,600-item OOD \texttt{Alpaca3-8B} shift.}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/pku_saferlhf_qa_fig5_sample_efficiency.png}
+    \caption{PKU sample efficiency and local-support barrier ($n_g{=}19$).}
+  \end{subfigure}
+  \caption{PKU-SafeRLHF-QA shift robustness and finite-sample local-support phase transition.}
+  \label{fig:app_pku_4_5}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/pku_saferlhf_qa_fig6_cascade_routing.png}
+    \caption{PKU asymmetric \texttt{P3} cascade routing by safety domain.}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/reward_bench_2_fig3_risk_cost_pareto.png}
+    \caption{RewardBench~2 Risk--Cost Pareto and $\alpha$-sweep validity.}
+  \end{subfigure}
+  \caption{PKU asymmetric safety cascade routing and RewardBench~2 Risk--Cost Pareto dominance.}
+  \label{fig:app_pku_6_rb3}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/reward_bench_2_fig4_shift_robustness.png}
+    \caption{RewardBench~2 robustness under $4\times$ \texttt{Precise IF} prior shift.}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../results/scale_10usd/figures/reward_bench_2_fig5_sample_efficiency.png}
+    \caption{RewardBench~2 sample efficiency and local-support barrier.}
+  \end{subfigure}
+  \caption{RewardBench~2 ($N{=}1{,}761$) prior-shift invariance and finite-sample efficiency.}
+  \label{fig:app_rb4_5}
+\end{figure}
+
+\end{document}

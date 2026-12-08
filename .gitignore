@@ -27,3 +27,14 @@ data/processed/*/*.jsonl
 .hf_cache/
 logs/
 results/synthetic_dryrun/
+
+# LaTeX build intermediates
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.toc
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
